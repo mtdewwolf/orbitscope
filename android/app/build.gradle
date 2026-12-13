@@ -1,5 +1,8 @@
 apply plugin: 'com.android.application'
 
+def appVersionCode = (System.getenv("ORBITSCOPE_VERSION_CODE") ?: "1").toInteger()
+def appVersionName = System.getenv("ORBITSCOPE_VERSION_NAME") ?: "0.1.0"
+
 android {
     namespace = "io.github.mtdewwolf.orbitscope"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +10,8 @@ android {
         applicationId "io.github.mtdewwolf.orbitscope"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode (System.getenv("ORBITSCOPE_VERSION_CODE") ?: "1").toInteger()
-        versionName (System.getenv("ORBITSCOPE_VERSION_NAME") ?: "0.1.0")
+        versionCode appVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
