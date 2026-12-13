@@ -84,7 +84,7 @@ jobs:
         run: |
           chmod +x android/gradlew
           cd android
-          ./gradlew assembleDebug lintDebug --no-daemon
+          ./gradlew :app:assembleDebug :app:lintDebug --no-daemon
 
       - name: Upload Android Debug APK
         uses: actions/upload-artifact@v5

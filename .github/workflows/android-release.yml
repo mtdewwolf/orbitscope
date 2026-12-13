@@ -127,7 +127,7 @@ jobs:
         run: |
           chmod +x android/gradlew
           cd android
-          ./gradlew assembleRelease bundleRelease --no-daemon
+          ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
 
       - name: Stage release artifacts & SHA-256 checksums
         id: stage
