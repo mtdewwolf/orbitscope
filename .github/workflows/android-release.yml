@@ -90,11 +90,12 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Configure Android signing keystore (if secrets present)
+      - name: Configure Android signing keystore & Play credentials (if secrets present)
         id: signing
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           if [[ -n "$KEYSTORE_B64" ]]; then
             echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/orbitscope-release.keystore"
@@ -103,6 +104,11 @@ jobs:
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "keystore_path=" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ -n "$PLAY_JSON" ]]; then
+            echo "has_play_creds=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_play_creds=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build Android Release APK & App Bundle (AAB)
@@ -166,7 +172,7 @@ jobs:
             Verify downloads with `sha256sum -c SHA256SUMS.txt`.
 
       - name: Upload AAB to Google Play
-        if: ${{ inputs.play_track != 'none' && inputs.play_track != '' && steps.signing.outputs.signed == 'true' && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        if: ${{ inputs.play_track != 'none' && inputs.play_track != '' && steps.signing.outputs.signed == 'true' && steps.signing.outputs.has_play_creds == 'true' }}
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
