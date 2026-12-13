@@ -1,5 +1,12 @@
 export async function readCompressed(path: string, onHeaders?: (headers: Headers) => void) {
-  const response = await fetch(path)
+  let response = await fetch(path)
+  // Android Capacitor packages compressed assets as *.gz.bin so AAPT2 does not strip .gz.
+  if (
+    path.endsWith('.gz') &&
+    (!response.ok || (response.headers.get('content-type') || '').includes('text/html'))
+  ) {
+    response = await fetch(path + '.bin')
+  }
   if (!response.ok || !response.body) throw Error('Could not load ' + path)
   onHeaders?.(response.headers)
   // Static hosts may already have expanded .gz via Content-Encoding.

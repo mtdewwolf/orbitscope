@@ -145,3 +145,32 @@ test('launch pins group co-located pads and keep the selected launch as primary'
   assert.equal(pins[0].count, 2)
   assert.equal(pins[0].primary.id, 'm2')
 })
+
+test('readCompressed falls back from .gz to .gz.bin on 404 or HTML fallback (Android AAPT2)', async () => {
+  const { gzipSync } = await import('node:zlib')
+  const { readCompressed } = await import('../src/compressed.ts')
+  const payload = JSON.stringify({ ok: true, count: 42 })
+  const gz = gzipSync(payload)
+  const originalFetch = globalThis.fetch
+  const requested = []
+  try {
+    globalThis.fetch = async (url) => {
+      requested.push(url)
+      if (url === '/solar/objects.gz') {
+        return new Response('Not found', { status: 404 })
+      }
+      if (url === '/solar/objects.gz.bin') {
+        return new Response(gz, {
+          status: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        })
+      }
+      throw new Error('Unexpected URL: ' + url)
+    }
+    const text = await readCompressed('/solar/objects.gz')
+    assert.equal(text, payload)
+    assert.deepEqual(requested, ['/solar/objects.gz', '/solar/objects.gz.bin'])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
