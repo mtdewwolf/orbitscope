@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="160" height="160">
+ <defs>
+  <linearGradient id="gold" x2=".7" y2="1">
+   <stop stop-color="#fff2ae"/><stop offset=".46" stop-color="#f8b534"/><stop offset="1" stop-color="#bc6111"/>
+  </linearGradient>
+  <linearGradient id="foil" x2="1" y2=".3">
+   <stop stop-color="#596997"/><stop offset=".44" stop-color="#f2f6ff"/><stop offset=".55" stop-color="#7587b4"/><stop offset="1" stop-color="#eae4fe"/>
+  </linearGradient>
+  <path id="h" d="M0 -7.8 6.75 -3.9 6.75 3.9 0 7.8 -6.75 3.9 -6.75 -3.9Z" fill="url(#gold)" stroke="#351f1b" stroke-width="1.1"/>
+  <path id="shield" d="M2 69 42 58 58 58 98 69 63 86 37 86Z" fill="url(#foil)" stroke="#202b49" stroke-width="1"/>
+ </defs>
+ <use href="#shield" y="7"/><use href="#shield" y="4"/><use href="#shield"/>
+ <path d="M2 69 50 74 98 69 63 86H37Z" fill="#b1bfdf" opacity=".52"/>
+ <g transform="translate(50 40)">
+  <use href="#h" x="-13.5" y="-23.4"/><use href="#h" y="-23.4"/><use href="#h" x="13.5" y="-23.4"/>
+  <use href="#h" x="-20.25" y="-11.7"/><use href="#h" x="-6.75" y="-11.7"/><use href="#h" x="6.75" y="-11.7"/><use href="#h" x="20.25" y="-11.7"/>
+  <use href="#h" x="-27"/><use href="#h" x="-13.5"/><use href="#h" x="13.5"/><use href="#h" x="27"/>
+  <use href="#h" x="-20.25" y="11.7"/><use href="#h" x="-6.75" y="11.7"/><use href="#h" x="6.75" y="11.7"/><use href="#h" x="20.25" y="11.7"/>
+  <use href="#h" x="-13.5" y="23.4"/><use href="#h" y="23.4"/><use href="#h" x="13.5" y="23.4"/>
+  <path d="M0 -32V0L-25 23M0 0 25 23" fill="none" stroke="#192039" stroke-width="2.6"/>
+  <circle r="7" fill="#1c2133" stroke="#faf0ca" stroke-width="1.3"/>
+ </g>
+</svg>
