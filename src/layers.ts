@@ -1,6 +1,7 @@
 import type { Entry, Point } from './orbits.ts'
 import { isStarlink } from './orbits.ts'
 import type { Point3, SolarObject } from './solar/dynamics.ts'
+import { isDeepSpaceId } from './solar/deepspace.ts'
 
 export type Frame = 'solar' | 'earth'
 
@@ -16,6 +17,7 @@ export type DataLayerId =
   | 'asteroids'
   | 'comets'
   | 'jwst'
+  | 'deepspace'
 
 export type DataLayers = Record<DataLayerId, boolean>
 
@@ -25,6 +27,7 @@ export type DisplayLayers = {
   clouds: boolean
   lights: boolean
   graticule: boolean
+  hdTiles: boolean
   realScale: boolean
 }
 
@@ -114,6 +117,13 @@ export const layerCatalog: readonly LayerMeta[] = [
     color: '#ffd174',
     summary: 'James Webb Space Telescope',
   },
+  {
+    id: 'deepspace',
+    label: 'Deep space',
+    group: 'solar',
+    color: '#f9c74f',
+    summary: 'Voyager 1/2, Parker, New Horizons, Europa Clipper, Psyche, Lucy',
+  },
 ] as const
 
 export const earthLayerIds: readonly DataLayerId[] = layerCatalog
@@ -136,6 +146,7 @@ export const allDataLayers: DataLayers = {
   asteroids: true,
   comets: true,
   jwst: true,
+  deepspace: true,
 }
 
 export const noDataLayers: DataLayers = {
@@ -150,6 +161,7 @@ export const noDataLayers: DataLayers = {
   asteroids: false,
   comets: false,
   jwst: false,
+  deepspace: false,
 }
 
 export const solarOnlyLayers: DataLayers = {
@@ -160,6 +172,7 @@ export const solarOnlyLayers: DataLayers = {
   asteroids: true,
   comets: true,
   jwst: true,
+  deepspace: true,
 }
 
 export const earthOnlyLayers: DataLayers = {
@@ -179,6 +192,7 @@ export const defaultDisplayLayers: DisplayLayers = {
   clouds: true,
   lights: true,
   graticule: false,
+  hdTiles: true,
   realScale: false,
 }
 
@@ -207,7 +221,8 @@ export function hasAnySolarLayer(layers: DataLayers) {
     layers.moons ||
     layers.asteroids ||
     layers.comets ||
-    layers.jwst
+    layers.jwst ||
+    layers.deepspace
   )
 }
 
@@ -232,7 +247,7 @@ export function layerForSolarObject(obj: SolarObject): DataLayerId | null {
     case 'Comet':
       return 'comets'
     case 'Spacecraft':
-      return 'jwst'
+      return isDeepSpaceId(obj.id) ? 'deepspace' : 'jwst'
   }
 }
 
@@ -241,8 +256,20 @@ export type HashPreset = {
   patch?: Partial<DataLayers>
   replace?: DataLayers
   openLaunches?: boolean
+  openPasses?: boolean
+  openNea?: boolean
   focusWebb?: boolean
-  presetKey?: 'all' | 'solar' | 'earth' | 'starlink' | 'debris' | 'launches' | 'jwst'
+  presetKey?:
+    | 'all'
+    | 'solar'
+    | 'earth'
+    | 'starlink'
+    | 'debris'
+    | 'launches'
+    | 'passes'
+    | 'jwst'
+    | 'deepspace'
+    | 'nea'
 }
 
 export function parseHashPreset(hash: string): HashPreset {
@@ -274,12 +301,32 @@ export function parseHashPreset(hash: string): HashPreset {
         openLaunches: true,
         presetKey: 'launches',
       }
+    case '#passes':
+      return {
+        frame: 'earth',
+        patch: { satellites: true, starlink: true },
+        openPasses: true,
+        presetKey: 'passes',
+      }
     case '#jwst':
       return {
         frame: 'solar',
         patch: { jwst: true },
         focusWebb: true,
         presetKey: 'jwst',
+      }
+    case '#deepspace':
+      return {
+        frame: 'solar',
+        patch: { planets: true, deepspace: true },
+        presetKey: 'deepspace',
+      }
+    case '#nea':
+      return {
+        frame: 'solar',
+        patch: { planets: true, asteroids: true },
+        openNea: true,
+        presetKey: 'nea',
       }
     case '#solar':
       return {

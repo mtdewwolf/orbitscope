@@ -170,7 +170,9 @@ export function profile(o: Subject) {
       o.kind === 'Spacecraft'
         ? [
             'JPL Horizons',
-            'https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27-170%27&MAKE_EPHEM=%27NO%27',
+            o.id === 'JWST'
+              ? 'https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=%27-170%27&MAKE_EPHEM=%27NO%27'
+              : 'https://ssd.jpl.nasa.gov/horizons/',
           ]
         : o.kind === 'Moon'
           ? ['JPL moon orbits', 'https://ssd.jpl.nasa.gov/sats/elem/']

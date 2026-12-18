@@ -34,6 +34,14 @@ import type { Catalog } from './solar/catalog'
 import { days, elements, state, sun, type Point3, type SolarObject } from './solar/dynamics'
 import { drawObject, loadSprites } from './solar/paint'
 import { l2, webb, webbState, webbTrail, type WebbTrack } from './solar/webb'
+import {
+  deepSpaceDefaultObjects,
+  deepSpaceState,
+  isDeepSpaceId,
+  type DeepSpaceCatalog,
+} from './solar/deepspace'
+import { EarthTileManager } from './earthTiles'
+import { observerFootprintRing, type ObserverLocation } from './passes'
 import type { LaunchPin } from './launches/data'
 
 export type { LaunchPin }
@@ -44,23 +52,28 @@ export type Layers = {
   lights: boolean
   realScale: boolean
   graticule?: boolean
+  hdTiles?: boolean
 }
 export type SceneObject = Body & Track
 export type SolarOverlay = {
   catalog: Catalog | null
   dataLayers: DataLayers
   webbTrack?: WebbTrack | null
+  deepSpace?: DeepSpaceCatalog | null
   extraSolar?: SolarObject[]
 }
 export type CameraControls = {
   zoom: (factor: number) => void
   reset: () => void
   focus: (id: number) => void
-  focusSite: (lat: number, lon: number) => void
+  focusSite: (lat: number, lon: number, range?: number) => void
   focusSolar: (id: string) => void
 }
 type Props = {
   site?: { point: { lat: number; lon: number } | null; label: string }
+  observer?: ObserverLocation | null
+  showObserver?: boolean
+  onEnterSolar?: () => void
   fields?: Field[]
   launchPins?: LaunchPin[]
   selectedLaunchId?: string
@@ -85,7 +98,7 @@ type CamState = {
 }
 
 const FOV_Y = 46 * deg
-const MIN_RANGE = 320e3
+const MIN_RANGE = 18e3
 const DEFAULT_RANGE = 2.55e7
 const MIN_PITCH = -90 * deg
 const MAX_PITCH = -18 * deg
@@ -162,6 +175,64 @@ void main() {
 
   vec3 color = surface + cities + atmo;
   gl_FragColor = vec4(color, 1.0);
+}`
+
+const TILE_VS = `
+attribute vec3 a_position;
+attribute vec3 a_normal;
+attribute vec2 a_uv;
+attribute vec2 a_globeUv;
+uniform mat4 u_viewProjection;
+varying vec3 v_normal;
+varying vec3 v_position;
+varying vec2 v_uv;
+varying vec2 v_globeUv;
+void main() {
+  v_normal = a_normal;
+  v_position = a_position;
+  v_uv = a_uv;
+  v_globeUv = a_globeUv;
+  gl_Position = u_viewProjection * vec4(a_position * 1.00018, 1.0);
+}`
+
+const TILE_FS = `
+precision highp float;
+uniform sampler2D u_tile;
+uniform sampler2D u_night;
+uniform sampler2D u_cloud;
+uniform vec3 u_eye;
+uniform vec3 u_sun;
+uniform float u_clouds;
+uniform float u_lights;
+uniform float u_alpha;
+varying vec3 v_normal;
+varying vec3 v_position;
+varying vec2 v_uv;
+varying vec2 v_globeUv;
+void main() {
+  vec3 n = normalize(v_normal);
+  vec3 toEye = normalize(u_eye - v_position);
+  float facing = max(dot(n, toEye), 0.0);
+  vec3 dayTex = texture2D(u_tile, v_uv).rgb;
+  vec3 nightTex = texture2D(u_night, v_globeUv).rgb;
+  float cloudRaw = texture2D(u_cloud, v_globeUv).r;
+  // Fade global cloud map gently at close zoom so crisp ground detail remains readable
+  float cloudAlpha = u_clouds * clamp(cloudRaw * 0.72, 0.0, 0.55);
+
+  float sunDot = dot(n, u_sun);
+  float dayFactor = smoothstep(-0.14, 0.22, sunDot);
+  float diffuse = max(sunDot, 0.0);
+  float lit = mix(0.95, 0.08 + dayFactor * (0.50 + 0.60 * diffuse), u_lights);
+  vec3 surface = mix(dayTex * lit, vec3(0.92, 0.96, 1.0) * max(lit, 0.09), cloudAlpha);
+
+  float nightMask = (1.0 - dayFactor) * u_lights * (1.0 - cloudAlpha * 0.55);
+  vec3 cities = max(nightTex - vec3(0.06), vec3(0.0)) * vec3(1.55, 1.12, 0.62) * nightMask;
+
+  float rim = pow(1.0 - facing, 2.8);
+  float rimLit = mix(0.65, 0.22 + 0.85 * dayFactor, u_lights);
+  vec3 atmo = vec3(0.28, 0.62, 1.0) * rim * rimLit * 0.72;
+
+  gl_FragColor = vec4(surface + cities + atmo, u_alpha);
 }`
 
 const HALO_FS = `
@@ -320,6 +391,9 @@ function solarOverlayBodies(overlay?: SolarOverlay): SolarObject[] {
   }
   if (dataLayers.moons) push(catalog.moons.find((m) => m.parent === 'Earth'))
   if (dataLayers.jwst) push(webb)
+  if (dataLayers.deepspace) {
+    for (const m of deepSpaceDefaultObjects()) push(m)
+  }
   if (dataLayers.planets) {
     push(sun)
     for (const planet of catalog.planets) if (planet.name !== 'Earth') push(planet)
@@ -368,8 +442,26 @@ function solarBodyDisplayPoint(
   realScale: boolean,
   earthHelio: Point3,
   webbTrack?: WebbTrack | null,
+  deepSpace?: DeepSpaceCatalog | null,
 ): Point | null {
   if (obj.kind === 'Spacecraft') {
+    if (isDeepSpaceId(obj.id)) {
+      const mission = deepSpace?.missions.find((m) => m.id === obj.id)
+      if (!mission) return null
+      const st = deepSpaceState(mission, time, earthHelio)
+      if (!st) return null
+      const relEcl = {
+        x: st.point.x - earthHelio.x,
+        y: st.point.y - earthHelio.y,
+        z: st.point.z - earthHelio.z,
+      }
+      const distAu = Math.hypot(relEcl.x, relEcl.y, relEcl.z)
+      if (!distAu) return null
+      const eci = eclipticToEci(relEcl)
+      const rad = outerShellRadius(distAu, realScale)
+      const k = rad / distAu
+      return { x: eci.x * k, y: eci.y * k, z: eci.z * k }
+    }
     if (!webbTrack) return null
     const st = webbState(webbTrack, time)
     if (!st) return null
@@ -398,7 +490,10 @@ export function Globe(props: Props) {
   latest.current = props
   const [engineReady, setEngineReady] = useState(false)
   const [glError, setGlError] = useState('')
+  const [tileZoom, setTileZoom] = useState(0)
+  const [farZoomOut, setFarZoomOut] = useState(false)
   const pin = useRef<HTMLDivElement>(null)
+  const observerPin = useRef<HTMLDivElement>(null)
   const tooltip = useRef<HTMLDivElement>(null)
   const scene = useRef<HTMLDivElement>(null)
   const glCanvas = useRef<HTMLCanvasElement>(null)
@@ -469,9 +564,15 @@ export function Globe(props: Props) {
     let flight: { from: CamState; to: CamState; start: number; duration: number } | null = null
 
     const globeProgram = makeProgram(gl, GLOBE_VS, GLOBE_FS)
+    const tileProgram = makeProgram(gl, TILE_VS, TILE_FS)
     const haloProgram = makeProgram(gl, GLOBE_VS, HALO_FS)
     const lineProgram = makeProgram(gl, LINE_VS, LINE_FS)
     const starProgram = makeProgram(gl, STAR_VS, STAR_FS)
+    const tileManager = new EarthTileManager(gl, () => {
+      dirty = true
+    })
+    let lastReportedTileZoom = 0
+    let lastReportedFar = false
 
     const dayTex = createPlaceholderTexture(gl, [18, 42, 82, 255])
     const nightTex = createPlaceholderTexture(gl, [0, 0, 0, 255])
@@ -583,13 +684,13 @@ export function Globe(props: Props) {
           range: clamp(radius * WGS84_RADIUS * 2.5, 4.5e6, maxRange()),
         })
       },
-      focusSite(lat, lon) {
+      focusSite(lat, lon, range = 3.2e6) {
         flyTo({
           lon: lon * deg,
           lat: clamp(lat * deg, -1.45, 1.45),
           heading: 0,
           pitch: -72 * deg,
-          range: 8.5e6,
+          range,
         })
       },
       focusSolar(id) {
@@ -607,6 +708,7 @@ export function Globe(props: Props) {
           layers.realScale,
           earthHelio,
           solarOverlay.webbTrack,
+          solarOverlay.deepSpace,
         )
         if (!p) return
         const gmst = gstime(new Date(time))
@@ -714,6 +816,11 @@ export function Globe(props: Props) {
           Math.hypot(x - other.x, y - other.y) /
           Math.max(1, Math.hypot(old.x - other.x, old.y - other.y))
         zoomBy(ratio)
+        // Two-finger vertical drag smoothly tilts the horizon on touch devices
+        const midDy = (y - old.y) * 0.5
+        if (Math.abs(ratio - 1) < 0.03 && Math.abs(midDy) > 0.5) {
+          cam.pitch = clamp(cam.pitch - midDy * 0.005, MIN_PITCH, MAX_PITCH)
+        }
       }
       pointers.set(e.pointerId, { x, y })
       dirty = true
@@ -850,6 +957,8 @@ export function Globe(props: Props) {
         current.launchPins === prev.launchPins &&
         current.solarOverlay === prev.solarOverlay &&
         current.layers === prev.layers &&
+        current.observer === prev.observer &&
+        current.showObserver === prev.showObserver &&
         activeSolarBodies === prevSolarBodies
       )
         return
@@ -946,6 +1055,80 @@ export function Globe(props: Props) {
       gl!.frontFace(gl!.CCW)
       drawGlobeMesh(globeProgram, vp, frame.eye, sunDir, 1.0, layers.clouds, layers.lights)
 
+      // 2b+. Zoomable High-Res Satellite Tile Overlay on WGS84 Ellipsoid
+      const hdEnabled = layers.hdTiles !== false
+      const tileBatch = hdEnabled
+        ? tileManager.collect(cam.lon, cam.lat, cam.range, now)
+        : { tiles: [], zoom: 0, loading: false }
+      if (tileBatch.loading) dirty = true
+      const effectiveZoom = tileBatch.tiles.length > 0 ? tileBatch.zoom : 0
+      if (effectiveZoom !== lastReportedTileZoom) {
+        lastReportedTileZoom = effectiveZoom
+        setTileZoom(effectiveZoom)
+      }
+      const isFar = cam.range > (layers.realScale ? 3.2e8 : 1.15e8)
+      if (isFar !== lastReportedFar) {
+        lastReportedFar = isFar
+        setFarZoomOut(isFar)
+      }
+      if (tileBatch.tiles.length > 0) {
+        gl!.enable(gl!.BLEND)
+        gl!.blendFunc(gl!.SRC_ALPHA, gl!.ONE_MINUS_SRC_ALPHA)
+        gl!.enable(gl!.POLYGON_OFFSET_FILL)
+        gl!.polygonOffset(-1, -1)
+        gl!.depthMask(false)
+        gl!.useProgram(tileProgram.program)
+        gl!.uniformMatrix4fv(tileProgram.uniform('u_viewProjection'), false, vp)
+        gl!.uniform3f(tileProgram.uniform('u_eye'), frame.eye[0], frame.eye[1], frame.eye[2])
+        gl!.uniform3f(tileProgram.uniform('u_sun'), sunDir[0], sunDir[1], sunDir[2])
+        gl!.uniform1f(tileProgram.uniform('u_clouds'), layers.clouds ? 1 : 0)
+        gl!.uniform1f(tileProgram.uniform('u_lights'), layers.lights ? 1 : 0)
+        gl!.activeTexture(gl!.TEXTURE1)
+        gl!.bindTexture(gl!.TEXTURE_2D, nightTex)
+        gl!.uniform1i(tileProgram.uniform('u_night'), 1)
+        gl!.activeTexture(gl!.TEXTURE2)
+        gl!.bindTexture(gl!.TEXTURE_2D, cloudTex)
+        gl!.uniform1i(tileProgram.uniform('u_cloud'), 2)
+
+        const locPos = tileProgram.attrib('a_position')
+        const locNorm = tileProgram.attrib('a_normal')
+        const locUv = tileProgram.attrib('a_uv')
+        const locGlobeUv = tileProgram.attrib('a_globeUv')
+        gl!.activeTexture(gl!.TEXTURE0)
+        gl!.uniform1i(tileProgram.uniform('u_tile'), 0)
+
+        for (const tile of tileBatch.tiles) {
+          gl!.bindTexture(gl!.TEXTURE_2D, tile.texture)
+          gl!.uniform1f(tileProgram.uniform('u_alpha'), tile.alpha)
+          gl!.bindBuffer(gl!.ARRAY_BUFFER, tile.vbo)
+          if (locPos >= 0) {
+            gl!.enableVertexAttribArray(locPos)
+            gl!.vertexAttribPointer(locPos, 3, gl!.FLOAT, false, 40, 0)
+          }
+          if (locNorm >= 0) {
+            gl!.enableVertexAttribArray(locNorm)
+            gl!.vertexAttribPointer(locNorm, 3, gl!.FLOAT, false, 40, 12)
+          }
+          if (locUv >= 0) {
+            gl!.enableVertexAttribArray(locUv)
+            gl!.vertexAttribPointer(locUv, 2, gl!.FLOAT, false, 40, 24)
+          }
+          if (locGlobeUv >= 0) {
+            gl!.enableVertexAttribArray(locGlobeUv)
+            gl!.vertexAttribPointer(locGlobeUv, 2, gl!.FLOAT, false, 40, 32)
+          }
+          gl!.bindBuffer(gl!.ELEMENT_ARRAY_BUFFER, tile.ibo)
+          gl!.drawElements(gl!.TRIANGLES, tile.indexCount, gl!.UNSIGNED_SHORT, 0)
+        }
+        if (locPos >= 0) gl!.disableVertexAttribArray(locPos)
+        if (locNorm >= 0) gl!.disableVertexAttribArray(locNorm)
+        if (locUv >= 0) gl!.disableVertexAttribArray(locUv)
+        if (locGlobeUv >= 0) gl!.disableVertexAttribArray(locGlobeUv)
+        gl!.disable(gl!.POLYGON_OFFSET_FILL)
+        gl!.depthMask(true)
+        gl!.disable(gl!.BLEND)
+      }
+
       // 2c. Atmospheric Scattering Halo
       gl!.cullFace(gl!.FRONT)
       gl!.depthMask(false)
@@ -971,6 +1154,19 @@ export function Globe(props: Props) {
         gl!.vertexAttribPointer(loc, 3, gl!.FLOAT, false, 0, 0)
         gl!.drawArrays(gl!.LINES, 0, graticuleCount)
         gl!.disableVertexAttribArray(loc)
+      }
+
+      // 2d+. Observer location visibility horizon footprint ring (for Overhead Pass mode)
+      if (current.showObserver && current.observer) {
+        const ring = observerFootprintRing(current.observer, 420, 72)
+        const ringVerts = new Float32Array(ring.length * 3)
+        for (let i = 0; i < ring.length; i++) {
+          const [rx, ry, rz] = engine.toCartesian(ring[i].lon * deg, ring[i].lat * deg, 16000)
+          ringVerts[i * 3] = rx
+          ringVerts[i * 3 + 1] = ry
+          ringVerts[i * 3 + 2] = rz
+        }
+        drawDynamicVertices(gl!.LINE_STRIP, ringVerts, ring.length, vp, [0.33, 0.91, 0.69, 0.72])
       }
 
       if (current.site) {
@@ -1218,6 +1414,7 @@ export function Globe(props: Props) {
             layers.realScale,
             earthHelio,
             overlayData.webbTrack,
+            overlayData.deepSpace,
           )
           if (!pt) {
             if (marker) marker.style.display = 'none'
@@ -1310,6 +1507,24 @@ export function Globe(props: Props) {
         }
       }
 
+      // 4+. Observer ground pin on WGS84 surface
+      if (observerPin.current) {
+        if (current.showObserver && current.observer && earthScreenR >= 46) {
+          const [ox, oy, oz] = engine.toCartesian(
+            current.observer.lon * deg,
+            current.observer.lat * deg,
+            16000,
+          )
+          const visible =
+            ox * (frame.eye[0] - ox) + oy * (frame.eye[1] - oy) + oz * (frame.eye[2] - oz) > 0
+          const sp = visible ? projectEcef(vp, ox, oy, oz, w, h) : null
+          observerPin.current.hidden = !sp || sp.x < 0 || sp.x > w || sp.y < 0 || sp.y > h
+          if (sp) observerPin.current.style.transform = `translate(${sp.x}px,${sp.y}px)`
+        } else {
+          observerPin.current.hidden = true
+        }
+      }
+
       // 5. Tracked Earth object markers projected via CesiumRS viewProjection
       const occupied: { x: number; y: number; width: number }[] = []
       const cx = earthCenterSp?.x ?? w / 2
@@ -1379,6 +1594,7 @@ export function Globe(props: Props) {
       host.removeEventListener('contextmenu', preventContext)
       for (const worker of fieldWorkers.values()) worker.close()
       fieldWorkers.clear()
+      tileManager.dispose()
       gl.deleteBuffer(dynamicVbo)
       gl.deleteBuffer(fieldVbo)
       if (globeVbo) gl.deleteBuffer(globeVbo)
@@ -1416,6 +1632,26 @@ export function Globe(props: Props) {
           <span>{props.site.label}</span>
         </div>
       )}
+      {props.showObserver && props.observer && (
+        <div className="observer-pin" ref={observerPin} hidden>
+          <i />
+          <span>{props.observer.label}</span>
+        </div>
+      )}
+      {tileZoom >= 2 && (
+        <div className="tile-badge" aria-live="polite">
+          HD Imagery · Z{tileZoom}
+        </div>
+      )}
+      {farZoomOut && props.onEnterSolar && (
+        <button
+          type="button"
+          className="panel zoom-handoff"
+          onClick={props.onEnterSolar}
+        >
+          Switch to Solar System WebGL ↗
+        </button>
+      )}
       <div className="debris-tip" hidden ref={tooltip} />
       {solarBodies.map((o) => (
         <button
@@ -1432,7 +1668,7 @@ export function Globe(props: Props) {
             (props.selectedSolarId === o.id ? 'highlight' : '')
           }
         >
-          <span>{o.kind === 'Spacecraft' ? 'JWST' : o.name.split(' · ')[0]}</span>
+          <span>{o.id === 'JWST' ? 'JWST' : o.name.split(' · ')[0]}</span>
         </button>
       ))}
       {(props.launchPins ?? []).map((lp) => (

@@ -23,9 +23,9 @@ import { displayPosition } from '../src/orbits.ts'
 import { webb, webbState } from '../src/solar/webb.ts'
 import { groupLaunchPins } from '../src/launches/data.ts'
 
-test('all 11 data layers can be enabled at once, cleared, and sanitized', () => {
-  assert.equal(layerCatalog.length, 11)
-  assert.equal(activeLayerCount(allDataLayers), 11)
+test('all 12 data layers can be enabled at once, cleared, and sanitized', () => {
+  assert.equal(layerCatalog.length, 12)
+  assert.equal(activeLayerCount(allDataLayers), 12)
   assert.equal(allLayersEnabled(allDataLayers), true)
   assert.equal(hasAnyEarthLayer(allDataLayers), true)
   assert.equal(hasAnySolarLayer(allDataLayers), true)
@@ -39,7 +39,8 @@ test('all 11 data layers can be enabled at once, cleared, and sanitized', () => 
   assert.equal(partial.starlink, false)
   assert.equal(partial.planets, false)
   assert.equal(partial.fragments, true)
-  assert.equal(activeLayerCount(partial), 9)
+  assert.equal(partial.deepspace, true)
+  assert.equal(activeLayerCount(partial), 10)
 })
 
 test('earth and solar objects map cleanly to their data layers', () => {
@@ -67,6 +68,10 @@ test('earth and solar objects map cleanly to their data layers', () => {
   )
   assert.equal(layerForSolarObject({ id: 'c0', name: '1P/Halley', kind: 'Comet', color: '#0ff' }), 'comets')
   assert.equal(layerForSolarObject(webb), 'jwst')
+  assert.equal(
+    layerForSolarObject({ id: 'VGR1', name: 'Voyager 1', kind: 'Spacecraft', color: '#f9c74f' }),
+    'deepspace',
+  )
 })
 
 test('hash presets configure camera frames and layers without breaking legacy routes', () => {

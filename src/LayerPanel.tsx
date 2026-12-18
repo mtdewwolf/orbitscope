@@ -36,6 +36,7 @@ function formatSwitchLabel(key: keyof DisplayLayers, frame: Frame) {
     clouds: 'Cloud cover',
     lights: 'Night lights & sun',
     graticule: 'Lat/lon graticule',
+    hdTiles: 'HD Earth imagery tiles',
   }[key]
 }
 
@@ -66,7 +67,7 @@ export function LayerPanel({
 
   const displayKeys: (keyof DisplayLayers)[] =
     frame === 'earth'
-      ? ['paths', 'labels', 'clouds', 'lights', 'graticule', 'realScale']
+      ? ['paths', 'labels', 'hdTiles', 'clouds', 'lights', 'graticule', 'realScale']
       : ['paths', 'labels', 'realScale']
 
   return (

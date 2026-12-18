@@ -25,12 +25,14 @@ import { ObjectIcon } from './ObjectIcon'
 import { resolveObject, type Catalog } from './solar/catalog'
 import type { ObjectInfo, SolarObject } from './solar/dynamics'
 import { matchesWebb, webb } from './solar/webb'
+import { deepSpaceDefaultObjects, matchDeepSpace } from './solar/deepspace'
 import { schedule, type Launch } from './launches/data'
 import type { Frame } from './layers'
 
 export const searchCategories = [
   'All',
   'Planets',
+  'Deep Space',
   'Moons',
   'Asteroids',
   'Comets',
@@ -167,6 +169,7 @@ export function UnifiedSearch({
     const wantSolar =
       category === 'All' ||
       category === 'Planets' ||
+      category === 'Deep Space' ||
       category === 'Moons' ||
       category === 'Asteroids' ||
       category === 'Comets'
@@ -188,6 +191,8 @@ export function UnifiedSearch({
         if (launches[0]) items.push({ source: 'launch', mission: launches[0], score: 1 })
         if (solarCatalog) {
           items.push({ source: 'solar', info: webb, score: 1 })
+          for (const ds of deepSpaceDefaultObjects().slice(0, 3))
+            items.push({ source: 'solar', info: ds, score: 1 })
           const moon = solarCatalog.moons[0]
           if (moon) items.push({ source: 'solar', info: moon, score: 1 })
           for (const p of solarCatalog.planets) items.push({ source: 'solar', info: p, score: 2 })
@@ -197,6 +202,8 @@ export function UnifiedSearch({
           items.push({ source: 'solar', info: solarCatalog.map.get('Sun')!, score: 0 })
           for (const p of solarCatalog.planets) items.push({ source: 'solar', info: p, score: 0 })
           items.push({ source: 'solar', info: webb, score: 0 })
+          for (const ds of deepSpaceDefaultObjects())
+            items.push({ source: 'solar', info: ds, score: 0 })
           for (const d of solarCatalog.dwarfs) items.push({ source: 'solar', info: d, score: 1 })
           if (solarCatalog.moons[0])
             items.push({ source: 'solar', info: solarCatalog.moons[0], score: 1 })
@@ -213,28 +220,33 @@ export function UnifiedSearch({
     }
 
     if (wantSolar && solarCatalog) {
+      const deepSpacePool = [webb, ...deepSpaceDefaultObjects()]
       const pool: ObjectInfo[] =
         category === 'All'
-          ? solarCatalog.all
-          : category === 'Planets'
-            ? [solarCatalog.map.get('Sun')!, ...solarCatalog.planets, ...solarCatalog.dwarfs]
-            : category === 'Moons'
-              ? solarCatalog.moons
-              : category === 'Comets'
-                ? solarCatalog.comets
-                : solarCatalog.asteroids
+          ? [...solarCatalog.all, ...deepSpaceDefaultObjects()]
+          : category === 'Deep Space'
+            ? deepSpacePool
+            : category === 'Planets'
+              ? [solarCatalog.map.get('Sun')!, ...solarCatalog.planets, ...solarCatalog.dwarfs]
+              : category === 'Moons'
+                ? solarCatalog.moons
+                : category === 'Comets'
+                  ? solarCatalog.comets
+                  : solarCatalog.asteroids
       const seen = new Set<string>()
+      const deepHits = q.length >= 2 ? new Set(matchDeepSpace(q).map((m) => m.id)) : new Set<string>()
       for (const o of pool) {
-        if (!o) continue
+        if (!o || seen.has(o.id)) continue
         const webbHit = o.id === webb.id && q.length >= 2 && matchesWebb(q)
+        const deepHit = deepHits.has(o.id)
         const textHit =
           !q ||
           (o.name + ' ' + (o.parent || '') + ' ' + o.kind + ' ' + (o.number || ''))
             .toLowerCase()
             .includes(q)
-        if (!webbHit && !textHit) continue
+        if (!webbHit && !deepHit && !textHit) continue
         seen.add(o.id)
-        const score = webbHit && q.length >= 3
+        const score = (webbHit || deepHit) && q.length >= 3
           ? -1
           : String(o.number) === q || o.name.toLowerCase() === q
             ? 0

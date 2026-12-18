@@ -50,7 +50,18 @@ import '@fontsource-variable/inter'
 import '@fontsource-variable/space-grotesk'
 import { webb, webbState } from './solar/webb'
 import { useWebbTrack, WebbPanel } from './solar/WebbPanel'
+import { isDeepSpaceId, useDeepSpace } from './solar/deepspace'
+import { DeepSpacePanel } from './solar/DeepSpacePanel'
+import { parseCadDate, useNeaRadar, type NeaApproach } from './solar/nea'
 import { loadSolar, type Catalog } from './solar/catalog'
+import {
+  defaultObserver,
+  notablePassNoradIds,
+  predictOverheadPasses,
+  type ObserverLocation,
+  type SatellitePass,
+} from './passes'
+import { PassPanel } from './PassPanel'
 import { type SolarCamera } from './solar/Scene'
 import { SolarWorkspace, SolarDetails } from './solar/Workspace'
 import { days, elements, state, type SolarObject } from './solar/dynamics'
@@ -192,8 +203,14 @@ function App() {
     ...defaultDisplayLayers,
     ...saved<Partial<DisplayLayers>>('displayLayers', {}),
   }))
-  const [sidebarTab, setSidebarTab] = useState<'tracked' | 'launches'>(
-    initialHash.openLaunches ? 'launches' : 'tracked',
+  const [sidebarTab, setSidebarTab] = useState<'tracked' | 'passes' | 'launches'>(
+    initialHash.openLaunches ? 'launches' : initialHash.openPasses ? 'passes' : 'tracked',
+  )
+  const [solarTabHint, setSolarTabHint] = useState<'objects' | 'nea' | undefined>(
+    initialHash.openNea ? 'nea' : undefined,
+  )
+  const [observer, setObserver] = useState<ObserverLocation>(() =>
+    saved('observerLocation', defaultObserver),
   )
   const [webbFrame, setWebbFrame] = useState(Boolean(initialHash.focusWebb))
 
@@ -243,7 +260,9 @@ function App() {
     frame === 'earth' || dataLayers.starlink || dataLayers.satellites || panel === 'search'
   const needDebris =
     frame === 'earth' || dataLayers.fragments || dataLayers.rockets || panel === 'search'
-  const needWebb = dataLayers.jwst || target?.kind === 'Spacecraft'
+  const needWebb = dataLayers.jwst || target?.id === 'JWST'
+  const needDeepSpace =
+    dataLayers.deepspace || (!!target && isDeepSpaceId(target.id)) || panel === 'search'
 
   useEffect(() => {
     if (needSolar && !system) {
@@ -256,6 +275,8 @@ function App() {
   const satellites = useCatalog('/catalog.gz', needSatellites)
   const debrisCatalog = useCatalog('/debris.gz', needDebris)
   const webbTrack = useWebbTrack(needWebb)
+  const deepSpace = useDeepSpace(needDeepSpace)
+  const neaRadar = useNeaRadar(frame === 'solar')
   const { feed: launchFeed, failed: launchFailed } = useLaunchFeed()
   const launchOffline = !!launchFeed && (!!launchFeed.offline || realNow - launchFeed.checked > 660000)
 
@@ -281,6 +302,7 @@ function App() {
   }, [earthSelection])
   useEffect(() => store('imperial', imperial), [imperial])
   useEffect(() => store('followLaunches', followingLaunches), [followingLaunches])
+  useEffect(() => store('observerLocation', observer), [observer])
 
   // Sync URL hash presets cleanly while preserving composable layers
   useEffect(() => {
@@ -290,7 +312,10 @@ function App() {
       if (preset.replace) setDataLayers({ ...preset.replace })
       else if (preset.patch) setDataLayers((prev) => ({ ...prev, ...preset.patch }))
       if (preset.openLaunches) setSidebarTab('launches')
+      else if (preset.openPasses) setSidebarTab('passes')
       else if (preset.frame === 'earth') setSidebarTab('tracked')
+      if (preset.openNea) setSolarTabHint('nea')
+      else if (preset.frame === 'solar') setSolarTabHint('objects')
       if (preset.focusWebb) {
         setTarget(webb)
         setWebbFrame(true)
@@ -498,9 +523,10 @@ function App() {
       catalog: system,
       dataLayers,
       webbTrack,
+      deepSpace,
       extraSolar: solarAdded,
     }),
-    [system, dataLayers, webbTrack, solarAdded],
+    [system, dataLayers, webbTrack, deepSpace, solarAdded],
   )
 
   // Tracked Earth objects filtered by active layers so layer switches cleanly show/hide their orbits
@@ -562,9 +588,66 @@ function App() {
         : '1.6M',
       comets: system ? system.comets.length.toLocaleString('en-US') : '4,095',
       jwst: '1',
+      deepspace: deepSpace ? String(deepSpace.missions.length) : '7',
     }),
-    [satFieldData, debrisFieldData, launchFeed, system],
+    [satFieldData, debrisFieldData, launchFeed, system, deepSpace],
   )
+
+  // Overhead pass prediction (computed in 5-minute buckets when Passes tab is open)
+  const passEpochBucket = Math.floor(time / 300000) * 300000
+  const overheadPasses = useMemo(() => {
+    if (frame !== 'earth' || sidebarTab !== 'passes' || !satellites.data.size) return []
+    const seen = new Set<number>()
+    const targets: Array<{ body: ReturnType<typeof body>; color: string }> = []
+    const pushId = (id: number, color: string) => {
+      if (seen.has(id)) return
+      const entry = earthCatalog.get(id)
+      if (!entry) return
+      seen.add(id)
+      targets.push({ body: body(entry), color })
+    }
+    if (activeEarthOrbit) pushId(activeEarthOrbit.id, activeEarthOrbit.color)
+    for (const item of allTrackedItems) pushId(item.id, item.color)
+    for (let i = 0; i < notablePassNoradIds.length; i++) {
+      pushId(notablePassNoradIds[i], palette[i % palette.length])
+    }
+    return predictOverheadPasses(targets, observer, passEpochBucket, 24, 10)
+  }, [frame, sidebarTab, satellites.data, earthCatalog, activeEarthOrbit, allTrackedItems, observer, passEpochBucket])
+
+  function handleWatchPass(pass: SatellitePass) {
+    const entry = earthCatalog.get(pass.id)
+    if (entry) {
+      const layerId = layerForEarthEntry(entry)
+      if (!dataLayers[layerId]) setDataLayers((prev) => ({ ...prev, [layerId]: true }))
+    }
+    setEarthSelection({ type: 'orbit', id: pass.id })
+    setTracks((prev) =>
+      prev.some((t) => t.id === pass.id)
+        ? prev.map((t) => (t.id === pass.id ? { ...t, hidden: false } : t))
+        : [...prev, { id: pass.id, color: pass.color, hidden: false }],
+    )
+    update({ time: pass.startTime + 15000, speed: 10, playing: true, live: false })
+    setMobileList(false)
+    requestAnimationFrame(() => camera.current?.focusSite(observer.lat, observer.lon, 6.4e6))
+  }
+
+  function handleSelectNea(item: NeaApproach) {
+    const approachMs = parseCadDate(item.cd)
+    if (Number.isFinite(approachMs)) {
+      update({ time: approachMs, speed: 1, playing: false, live: false })
+    }
+    if (!dataLayers.asteroids) setDataLayers((prev) => ({ ...prev, asteroids: true }))
+    const match =
+      system?.asteroids.find(
+        (a) =>
+          a.name.toLowerCase().includes(item.des.toLowerCase()) ||
+          item.fullname.toLowerCase().includes(a.name.toLowerCase()),
+      ) ?? system?.map.get('Earth')
+    if (match) {
+      setTarget(match)
+      setWebbFrame(false)
+    }
+  }
 
   // Unified selection handlers (auto-enable the object's layer if currently off!)
   function selectEarthOrbit(id: number, focus = false) {
@@ -622,7 +705,7 @@ function App() {
     }
     setFrame('solar')
     setTarget(obj)
-    setWebbFrame(obj.kind === 'Spacecraft')
+    setWebbFrame(obj.id === 'JWST')
   }
 
   function removeEarthTrack(obj: SceneObject) {
@@ -821,6 +904,11 @@ function App() {
               time={time}
               active={currentSolar}
               webbTrack={webbTrack}
+              deepSpace={deepSpace}
+              neaCatalog={neaRadar.data}
+              neaFailed={neaRadar.failed}
+              initialSolarTab={solarTabHint}
+              onSelectNea={handleSelectNea}
               webbFrame={webbFrame}
               setWebbFrame={setWebbFrame}
               added={solarAdded}
@@ -849,6 +937,9 @@ function App() {
           <>
             {!earthLoading && !earthFailed ? (
               <Globe
+                observer={observer}
+                showObserver={sidebarTab === 'passes'}
+                onEnterSolar={() => switchFrame('solar')}
                 fields={earthFields}
                 launchPins={launchPins}
                 selectedLaunchId={earthSelection.type === 'launch' ? earthSelection.id : undefined}
@@ -879,18 +970,26 @@ function App() {
               <List size={18} />
               {sidebarTab === 'launches'
                 ? 'Launches'
-                : 'Objects (' + visibleEarthItems.length + ')'}
+                : sidebarTab === 'passes'
+                  ? 'Passes'
+                  : 'Objects (' + visibleEarthItems.length + ')'}
             </button>
 
             <aside className={mobileList ? 'show-list' : ''}>
               <section className="panel tracked">
                 <div className="section-title">
                   <button className="heading" onClick={() => setCollapsed(!collapsed)}>
-                    {sidebarTab === 'launches' ? 'Launches' : 'Earth'}{' '}
+                    {sidebarTab === 'launches'
+                      ? 'Launches'
+                      : sidebarTab === 'passes'
+                        ? 'Passes'
+                        : 'Earth'}{' '}
                     <small>
                       {sidebarTab === 'launches'
                         ? launchFeed?.missions.length ?? 0
-                        : visibleEarthItems.length}
+                        : sidebarTab === 'passes'
+                          ? overheadPasses.length
+                          : visibleEarthItems.length}
                     </small>
                     {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
                   </button>
@@ -908,6 +1007,16 @@ function App() {
                       </button>
                       <button
                         role="tab"
+                        aria-selected={sidebarTab === 'passes'}
+                        onClick={() => {
+                          setCollapsed(false)
+                          setSidebarTab('passes')
+                        }}
+                      >
+                        Passes
+                      </button>
+                      <button
+                        role="tab"
                         aria-selected={sidebarTab === 'launches'}
                         onClick={() => {
                           setCollapsed(false)
@@ -919,15 +1028,17 @@ function App() {
                         Launches
                       </button>
                     </div>
-                    <button
-                      className="add"
-                      data-pop
-                      aria-label="Add object"
-                      title="Search all objects"
-                      onClick={showSearch}
-                    >
-                      <Plus size={18} />
-                    </button>
+                    {sidebarTab === 'tracked' && (
+                      <button
+                        className="add"
+                        data-pop
+                        aria-label="Add object"
+                        title="Search all objects"
+                        onClick={showSearch}
+                      >
+                        <Plus size={18} />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1060,6 +1171,20 @@ function App() {
                   </>
                 )}
 
+                {!collapsed && sidebarTab === 'passes' && (
+                  <PassPanel
+                    observer={observer}
+                    setObserver={setObserver}
+                    passes={overheadPasses}
+                    time={time}
+                    selectedSatId={activeEarthOrbit?.id}
+                    onWatchPass={handleWatchPass}
+                    onFocusObserver={() =>
+                      camera.current?.focusSite(observer.lat, observer.lon, 4.5e6)
+                    }
+                  />
+                )}
+
                 {!collapsed && sidebarTab === 'launches' && (
                   <LaunchListPanel
                     feed={launchFeed}
@@ -1110,16 +1235,19 @@ function App() {
                       }
                     >
                       <strong>
-                        {activeEarthSolar.kind === 'Spacecraft'
+                        {activeEarthSolar.id === 'JWST'
                           ? 'JWST · James Webb'
                           : activeEarthSolar.name.split(' · ')[0]}
                       </strong>
                       <small>
-                        {activeEarthSolar.kind === 'Spacecraft'
+                        {activeEarthSolar.id === 'JWST'
                           ? webbTrack && webbState(webbTrack, time)
                             ? 'Sun–Earth L2 · Active'
                             : 'Spacecraft · L2'
-                          : activeEarthSolar.kind}
+                          : isDeepSpaceId(activeEarthSolar.id)
+                            ? deepSpace?.missions.find((m) => m.id === activeEarthSolar.id)?.status ??
+                              'Deep Space · JPL Horizons'
+                            : activeEarthSolar.kind}
                       </small>
                     </button>
                     <button
@@ -1131,8 +1259,21 @@ function App() {
                       <Info size={18} />
                     </button>
                   </div>
-                  {activeEarthSolar.kind === 'Spacecraft' ? (
+                  {activeEarthSolar.id === 'JWST' ? (
                     <WebbPanel track={webbTrack} time={time} imperial={imperial} />
+                  ) : isDeepSpaceId(activeEarthSolar.id) ? (
+                    <DeepSpacePanel
+                      mission={
+                        deepSpace?.missions.find((m) => m.id === activeEarthSolar.id) ?? null
+                      }
+                      time={time}
+                      earthHelio={
+                        system?.map.get('Earth')
+                          ? state(elements(system.map.get('Earth')!, days(time))).point
+                          : { x: 1, y: 0, z: 0 }
+                      }
+                      imperial={imperial}
+                    />
                   ) : earthSolarModel ? (
                     <div className="metrics">
                       <Metric
@@ -1177,7 +1318,7 @@ function App() {
                       onClick={() => selectSolarObject(activeEarthSolar, false)}
                     >
                       <Sun size={15} />
-                      {activeEarthSolar.kind === 'Spacecraft' ? 'L2 view' : 'Solar view'}
+                      {activeEarthSolar.id === 'JWST' ? 'L2 view' : 'Solar view'}
                     </button>
                   </div>
                 </section>
@@ -1417,6 +1558,13 @@ function App() {
                 label="Lat/lon graticule (CesiumRS)"
               />
               <Toggle
+                value={displayLayers.hdTiles}
+                onChange={() =>
+                  setDisplayLayers({ ...displayLayers, hdTiles: !displayLayers.hdTiles })
+                }
+                label="HD Earth imagery tiles (zoomable)"
+              />
+              <Toggle
                 value={displayLayers.realScale}
                 onChange={() =>
                   setDisplayLayers({ ...displayLayers, realScale: !displayLayers.realScale })
@@ -1540,6 +1688,8 @@ function App() {
             ('kind' in dialogSubject ? (
               <SolarDetails
                 webbTrack={webbTrack}
+                deepSpace={deepSpace}
+                catalog={system}
                 obj={dialogSubject}
                 time={time}
                 imperial={imperial}

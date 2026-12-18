@@ -27,6 +27,72 @@ export const stories: Record<string, Story> = {
       nasa('mission/webb/webbs-first-images'),
     ],
   },
+  VGR1: {
+    fact: 'Voyager 1 is the farthest human-made object from Earth—radio signals traveling at the speed of light take over 23 hours each way to reach it.',
+    events: [
+      ['Sept 5, 1977', 'Launched aboard a Titan IIIE/Centaur from Cape Canaveral.'],
+      ['March 1979', 'Flew past Jupiter and discovered active volcanism on Io.'],
+      ['Feb 14, 1990', 'Turned its camera back to take the famous “Pale Blue Dot” portrait of Earth.'],
+      ['Aug 25, 2012', 'Became the first spacecraft to cross the heliopause into interstellar space.'],
+    ],
+    sources: [nasa('mission/voyager'), 'https://voyager.jpl.nasa.gov/mission/status/'],
+  },
+  VGR2: {
+    fact: 'Voyager 2 is the only spacecraft ever to visit all four giant planets—Jupiter, Saturn, Uranus, and Neptune.',
+    events: [
+      ['Aug 20, 1977', 'Launched 16 days before Voyager 1 on a slower “Grand Tour” trajectory.'],
+      ['Jan 1986', 'Made the first and only close flyby of Uranus, discovering 11 new moons.'],
+      ['Aug 1989', 'Flew within 4,950 km of Neptune’s north pole and photographed nitrogen geysers on Triton.'],
+      ['Nov 5, 2018', 'Exited the heliosphere and joined Voyager 1 in interstellar space.'],
+    ],
+    sources: [nasa('mission/voyager'), 'https://voyager.jpl.nasa.gov/mission/status/'],
+  },
+  NHOR: {
+    fact: 'New Horizons left Earth faster than any spacecraft before it—passing the Moon’s orbit in just nine hours.',
+    events: [
+      ['Jan 19, 2006', 'Launched aboard an Atlas V 551 from Cape Canaveral.'],
+      ['July 14, 2015', 'Performed the first flyby of Pluto, revealing nitrogen-ice plains in Sputnik Planitia.'],
+      ['Jan 1, 2019', 'Flew past Kuiper Belt contact binary Arrokoth—the most distant object ever explored up close.'],
+    ],
+    sources: [nasa('mission/new-horizons')],
+  },
+  PSP: {
+    fact: 'Parker Solar Probe is the fastest human-made object in history, reaching roughly 692,000 km/h (192 km/s) during its closest dives through the Sun’s corona.',
+    events: [
+      ['Aug 12, 2018', 'Launched on a Delta IV Heavy to “touch the Sun.”'],
+      ['April 28, 2021', 'Became the first spacecraft to fly directly inside the solar corona.'],
+      ['Dec 24, 2024', 'Completed its closest-ever solar perihelion at just 6.1 million km above the solar surface.'],
+    ],
+    sources: [nasa('mission/parker-solar-probe')],
+  },
+  ECLIP: {
+    fact: 'Europa Clipper carries solar arrays spanning over 30 meters—about the length of a basketball court—to gather faint sunlight at Jupiter.',
+    events: [
+      ['Oct 14, 2024', 'Launched aboard a SpaceX Falcon Heavy from Kennedy Space Center.'],
+      ['March 1, 2025', 'Completed a Mars gravity-assist flyby to shape its course toward Jupiter.'],
+      ['April 2030', 'Scheduled to enter Jupiter orbit and perform nearly 50 close flybys of icy moon Europa.'],
+    ],
+    sources: [nasa('mission/europa-clipper')],
+  },
+  PSYC: {
+    fact: 'Psyche uses solar-electric Hall thrusters expelling glowing blue xenon plasma to spiral out to asteroid 16 Psyche, a world thought to be an exposed protoplanet core.',
+    events: [
+      ['Oct 13, 2023', 'Launched aboard a Falcon Heavy from Kennedy Space Center.'],
+      ['May 2026', 'Scheduled Mars gravity assist to accelerate toward the outer main asteroid belt.'],
+      ['Aug 2029', 'Planned arrival and orbital mapping campaign at 16 Psyche.'],
+    ],
+    sources: [nasa('mission/psyche')],
+  },
+  LUCY: {
+    fact: 'Named after the famous hominin fossil, Lucy is the first mission to explore Jupiter’s Trojan asteroids—pristine time capsules trapped at Jupiter’s L4 and L5 Lagrange points.',
+    events: [
+      ['Oct 16, 2021', 'Launched from Cape Canaveral on a 12-year tour of 11 asteroids.'],
+      ['Nov 1, 2023', 'Flew past asteroid Dinkinesh and discovered its tiny contact-binary moon Selam.'],
+      ['April 20, 2025', 'Imaged main-belt asteroid 52246 Donaldjohanson en route to the L4 Trojans.'],
+      ['Aug 2027', 'Arrives at Trojan asteroid 3548 Eurybates to begin its prime swarm tour.'],
+    ],
+    sources: [nasa('mission/lucy')],
+  },
   Sun: planet(
     'sun',
     'It would take about 1.3 million Earths to fill the Sun.',

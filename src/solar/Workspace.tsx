@@ -24,6 +24,13 @@ import { FactButton } from '../history/Profile'
 import { textureName } from './paint'
 import { webb, webbState, type WebbTrack } from './webb'
 import { WebbPanel } from './WebbPanel'
+import {
+  deepSpaceDefaultObjects,
+  isDeepSpaceId,
+  type DeepSpaceCatalog,
+} from './deepspace'
+import { DeepSpacePanel, NeaRadarPanel } from './DeepSpacePanel'
+import type { NeaApproach, NeaCatalog } from './nea'
 import { hasAnyEarthLayer, layerForSolarObject, type DataLayers } from '../layers'
 
 const thumbnail = (obj: SolarObject) => ({
@@ -47,6 +54,11 @@ type Props = {
   search: () => void
   details: () => void
   webbTrack?: WebbTrack | null
+  deepSpace?: DeepSpaceCatalog | null
+  neaCatalog?: NeaCatalog | null
+  neaFailed?: boolean
+  initialSolarTab?: 'objects' | 'nea'
+  onSelectNea?: (item: NeaApproach) => void
   imperial: boolean
 }
 function fmt(value: number) {
@@ -83,14 +95,33 @@ export function SolarDetails({
   time,
   imperial,
   webbTrack,
+  deepSpace,
+  catalog,
 }: {
   obj: SolarObject
   time: number
   webbTrack?: WebbTrack | null
+  deepSpace?: DeepSpaceCatalog | null
+  catalog?: Catalog | null
   imperial: boolean
 }) {
-  if (obj.kind === 'Spacecraft')
+  if (obj.kind === 'Spacecraft') {
+    if (isDeepSpaceId(obj.id)) {
+      const mission = deepSpace?.missions.find((m) => m.id === obj.id) ?? null
+      const earthObj = catalog?.map.get('Earth')
+      const earthHelio = earthObj ? state(elements(earthObj, days(time))).point : { x: 1, y: 0, z: 0 }
+      return (
+        <DeepSpacePanel
+          mission={mission}
+          time={time}
+          earthHelio={earthHelio}
+          imperial={imperial}
+          details
+        />
+      )
+    }
     return <WebbPanel track={webbTrack} time={time} imperial={imperial} details />
+  }
   if (obj.kind === 'Star')
     return (
       <p>
@@ -165,12 +196,27 @@ export function SolarWorkspace({
   details,
   imperial,
   webbTrack,
+  deepSpace,
+  neaCatalog,
+  neaFailed,
+  initialSolarTab,
+  onSelectNea,
 }: Props) {
   const [focus, setFocus] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileList, setMobileList] = useState(false)
   const [hidden, setHidden] = useState<string[]>([])
-  const trackingWebb = active.kind === 'Spacecraft'
+  const [solarTab, setSolarTab] = useState<'objects' | 'nea'>(initialSolarTab ?? 'objects')
+  useEffect(() => {
+    if (initialSolarTab) setSolarTab(initialSolarTab)
+  }, [initialSolarTab])
+  const trackingWebb = active.id === 'JWST'
+  const trackingDeepSpace = isDeepSpaceId(active.id)
+  const activeDeepMission = trackingDeepSpace
+    ? (deepSpace?.missions.find((m) => m.id === active.id) ?? null)
+    : null
+  const earthObj = catalog.map.get('Earth')
+  const earthHelio = earthObj ? state(elements(earthObj, days(time))).point : { x: 1, y: 0, z: 0 }
   const inWebbFrame = trackingWebb && webbFrame
   const position = trackingWebb && webbTrack ? webbState(webbTrack, time) : null
   const local = active.kind === 'Moon'
@@ -195,6 +241,7 @@ export function SolarWorkspace({
       if (dataLayers.jwst) out.push(webb)
     }
     if (dataLayers.dwarfs) out.push(...catalog.dwarfs)
+    if (dataLayers.deepspace) out.push(...deepSpaceDefaultObjects())
     if (dataLayers.asteroids) {
       for (const id of ['a4', 'a101955', 'a99942']) {
         const a = catalog.map.get(id)
@@ -269,12 +316,13 @@ export function SolarWorkspace({
     document.querySelector('.solar-list .selected')?.scrollIntoView({ block: 'nearest' })
   }, [active, rows, mobileList])
 
-  const data = trackingWebb || active.kind === 'Star' ? null : model(active, time, imperial)
+  const data =
+    trackingWebb || trackingDeepSpace || active.kind === 'Star' ? null : model(active, time, imperial)
   function choose(o: SolarObject) {
     setHidden((ids) => ids.filter((id) => id !== o.id))
     setMobileList(false)
     setFocus(false)
-    if (o.kind !== 'Spacecraft') setWebbFrame(false)
+    if (o.id !== 'JWST') setWebbFrame(false)
     select(o)
   }
   const sceneCamera = useRef<SolarCamera>(null)
@@ -297,6 +345,7 @@ export function SolarWorkspace({
       <SolarScene
         catalog={catalog}
         webbTrack={webbTrack}
+        deepSpace={deepSpace}
         webbPosition={position}
         webbFrame={inWebbFrame}
         dataLayers={dataLayers}
@@ -305,6 +354,7 @@ export function SolarWorkspace({
         time={time}
         layers={layers}
         select={choose}
+        onEnterEarth={onEnterEarth}
         camera={sceneCamera}
         focus={focus}
       />
@@ -329,20 +379,64 @@ export function SolarWorkspace({
         <section className="panel tracked">
           <div className="section-title">
             <button className="heading" onClick={() => setCollapsed(!collapsed)}>
-              {local ? primary.name + ' moons' : 'Solar System'} <small>{rows.length}</small>
+              {local
+                ? primary.name + ' moons'
+                : solarTab === 'nea'
+                  ? 'NEA Radar'
+                  : 'Solar System'}{' '}
+              <small>
+                {solarTab === 'nea' && !local ? (neaCatalog?.count ?? 0) : rows.length}
+              </small>
               {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
             </button>
-            <button
-              className="add"
-              data-pop
-              title="Browse catalog"
-              aria-label="Browse catalog"
-              onClick={search}
-            >
-              <Plus size={18} />
-            </button>
+            <div className="sidebar-head-actions">
+              {!local && (
+                <div className="sidebar-tabs" role="tablist" aria-label="Solar panel">
+                  <button
+                    role="tab"
+                    aria-selected={solarTab === 'objects'}
+                    onClick={() => {
+                      setCollapsed(false)
+                      setSolarTab('objects')
+                    }}
+                  >
+                    Objects
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected={solarTab === 'nea'}
+                    onClick={() => {
+                      setCollapsed(false)
+                      setSolarTab('nea')
+                    }}
+                  >
+                    NEAs
+                  </button>
+                </div>
+              )}
+              <button
+                className="add"
+                data-pop
+                title="Browse catalog"
+                aria-label="Browse catalog"
+                onClick={search}
+              >
+                <Plus size={18} />
+              </button>
+            </div>
           </div>
-          {!collapsed && (
+          {!collapsed && !local && solarTab === 'nea' && (
+            <NeaRadarPanel
+              catalog={neaCatalog ?? null}
+              failed={Boolean(neaFailed)}
+              time={time}
+              onSelectApproach={(item) => {
+                setMobileList(false)
+                onSelectNea?.(item)
+              }}
+            />
+          )}
+          {!collapsed && (local || solarTab === 'objects') && (
             <div className="tracks">
               {rows.map((o) => (
                 <div
@@ -357,7 +451,7 @@ export function SolarWorkspace({
                   <button className="choose" onClick={() => choose(o)}>
                     <i className={'thumb ' + o.kind.toLowerCase()} style={thumbnail(o)} />
                     <span>
-                      {o.kind === 'Spacecraft' ? 'JWST · James Webb' : o.name.split(' · ')[0]}
+                      {o.id === 'JWST' ? 'JWST · James Webb' : o.name.split(' · ')[0]}
                     </span>
                   </button>
                   {!local && (
@@ -412,7 +506,9 @@ export function SolarWorkspace({
                   ? position
                     ? 'L2 · JPL ' + (position.predicted ? 'prediction' : 'reconstruction')
                     : 'Spacecraft · L2'
-                  : active.kind}
+                  : trackingDeepSpace
+                    ? activeDeepMission?.status ?? 'Deep Space · JPL Horizons'
+                    : active.kind}
                 {local ? ' · ' + primary.name : active.number ? ' · #' + active.number : ''}
               </small>
             </button>
@@ -427,6 +523,13 @@ export function SolarWorkspace({
           </div>
           {trackingWebb ? (
             <WebbPanel track={webbTrack} time={time} imperial={imperial} />
+          ) : trackingDeepSpace ? (
+            <DeepSpacePanel
+              mission={activeDeepMission}
+              time={time}
+              earthHelio={earthHelio}
+              imperial={imperial}
+            />
           ) : data ? (
             <div className="metrics">
               <div className="metric">
