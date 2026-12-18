@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
   Check,
   ChevronRight,
+  CircleDot,
+  Globe2,
   Moon,
   Orbit,
   Plus,
   Rocket,
   Search,
+  Sparkles,
   Sun,
   Waypoints,
   X,
@@ -26,11 +29,20 @@ import { resolveObject, type Catalog } from './solar/catalog'
 import type { ObjectInfo, SolarObject } from './solar/dynamics'
 import { matchesWebb, webb } from './solar/webb'
 import { deepSpaceDefaultObjects, matchDeepSpace } from './solar/deepspace'
+import {
+  cosmicCatalog,
+  formatLightYears,
+  matchCosmic,
+  totalExoplanetCount,
+  type CosmicObject,
+  type Exoplanet,
+} from './cosmos/catalog'
 import { schedule, type Launch } from './launches/data'
 import type { Frame } from './layers'
 
 export const searchCategories = [
   'All',
+  'Cosmos',
   'Planets',
   'Deep Space',
   'Moons',
@@ -48,6 +60,7 @@ type SearchItem =
   | { source: 'solar'; info: ObjectInfo; score: number }
   | { source: 'earth'; entry: Entry; score: number }
   | { source: 'launch'; mission: Launch; score: number }
+  | { source: 'cosmos'; object: CosmicObject; planet?: Exoplanet; score: number }
 
 type Props = {
   input: RefObject<HTMLInputElement | null>
@@ -64,6 +77,7 @@ type Props = {
   onSelectSolar: (obj: SolarObject) => void
   onSelectEarth: (id: number) => void
   onSelectLaunch: (id: string) => void
+  onSelectCosmic?: (obj: CosmicObject, planet?: Exoplanet) => void
 }
 
 const featuredEarth = [...defaults, ...debrisDefaults]
@@ -85,6 +99,7 @@ export function UnifiedSearch({
   onSelectSolar,
   onSelectEarth,
   onSelectLaunch,
+  onSelectCosmic,
 }: Props) {
   const [text, setText] = useState('')
   const [cursor, setCursor] = useState(0)
@@ -180,9 +195,16 @@ export function UnifiedSearch({
       category === 'SpaceX' ||
       category === 'Debris'
     const wantLaunches = category === 'All' || category === 'Launches' || category === 'SpaceX'
+    const wantCosmos = category === 'All' || category === 'Cosmos'
 
     // Empty query curated starter view
     if (!q && category === 'All') {
+      if (frame === 'cosmos') {
+        for (const obj of cosmicCatalog) {
+          items.push({ source: 'cosmos', object: obj, score: 0 })
+        }
+        return items
+      }
       if (frame === 'earth') {
         for (const id of featuredEarth) {
           const entry = earthCatalog.get(id)
@@ -215,8 +237,32 @@ export function UnifiedSearch({
           if (entry) items.push({ source: 'earth', entry, score: 2 })
         }
         if (launches[0]) items.push({ source: 'launch', mission: launches[0], score: 2 })
+        for (const id of ['sys-trappist1', 'bh-sgra', 'bh-m87', 'neb-orion', 'gal-andromeda']) {
+          const cObj = cosmicCatalog.find((c) => c.id === id)
+          if (cObj) items.push({ source: 'cosmos', object: cObj, score: 2 })
+        }
       }
       return items
+    }
+
+    if (wantCosmos) {
+      if (!q && category === 'Cosmos') {
+        for (const obj of cosmicCatalog) {
+          items.push({ source: 'cosmos', object: obj, score: 0 })
+          for (const pl of obj.planets ?? []) {
+            items.push({ source: 'cosmos', object: obj, planet: pl, score: 1 })
+          }
+        }
+      } else if (q) {
+        for (const hit of matchCosmic(q)) {
+          items.push({
+            source: 'cosmos',
+            object: hit.object,
+            planet: hit.planet,
+            score: hit.score,
+          })
+        }
+      }
     }
 
     if (wantSolar && solarCatalog) {
@@ -369,6 +415,11 @@ export function UnifiedSearch({
       close()
       return
     }
+    if (item.source === 'cosmos') {
+      onSelectCosmic?.(item.object, item.planet)
+      close()
+      return
+    }
     if (!solarCatalog) return
     const id = ++selectedRef.current
     try {
@@ -389,15 +440,20 @@ export function UnifiedSearch({
     }
   }, [results, busy, cursor, key])
 
-  const totalUniverse = (solarCatalog?.count ?? 0) + earthCatalog.size + launches.length
+  const totalUniverse =
+    (solarCatalog?.count ?? 0) +
+    earthCatalog.size +
+    launches.length +
+    cosmicCatalog.length +
+    totalExoplanetCount()
 
   return (
     <div className={'search pop solar-search ' + (open ? 'open' : '')} data-pop>
       <Search size={18} />
       <input
         ref={input}
-        placeholder="Search Solar System, satellites, debris, launches…"
-        aria-label="Search all space objects, satellites, debris, and launches"
+        placeholder="Search galaxies, black holes, exoplanets, satellites…"
+        aria-label="Search galaxies, black holes, nebulae, exoplanets, Solar System, satellites, and launches"
         value={text}
         onFocus={show}
         onClick={show}
@@ -486,6 +542,37 @@ export function UnifiedSearch({
                     <b>{o.name}</b>
                     <small>
                       {o.parent ?? (o.number ? '#' + o.number + ' · ' : '') + o.kind}
+                    </small>
+                    <ChevronRight />
+                  </button>
+                )
+              }
+              if (item.source === 'cosmos') {
+                const c = item.object
+                const pl = item.planet
+                return (
+                  <button
+                    key={'c-' + c.id + (pl ? '-' + pl.id : '')}
+                    id={'uni-result-' + i}
+                    className={i === cursor ? 'hover' : ''}
+                    onClick={() => pick(item)}
+                  >
+                    {pl ? (
+                      <Globe2 style={{ color: pl.color }} />
+                    ) : c.kind === 'Black hole' ? (
+                      <CircleDot style={{ color: c.color }} />
+                    ) : c.kind === 'Nebula' ? (
+                      <Sparkles style={{ color: c.color }} />
+                    ) : c.kind === 'Galaxy' ? (
+                      <Orbit style={{ color: c.color }} />
+                    ) : (
+                      <Sun style={{ color: c.color }} />
+                    )}
+                    <b>{pl ? pl.name : c.name}</b>
+                    <small>
+                      {pl
+                        ? `${pl.type} · ${c.name.split(' (')[0]}`
+                        : `${c.kind} · ${formatLightYears(c.distanceLy)}`}
                     </small>
                     <ChevronRight />
                   </button>

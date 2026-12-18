@@ -27,6 +27,7 @@ import {
   X,
   Info,
   List,
+  Sparkles,
 } from 'lucide-react'
 import {
   body,
@@ -62,6 +63,14 @@ import {
   type SatellitePass,
 } from './passes'
 import { PassPanel } from './PassPanel'
+import {
+  cosmicById,
+  cosmicCatalog,
+  type CosmicObject,
+  type Exoplanet,
+} from './cosmos/catalog'
+import type { CosmosCamera, CosmosViewMode } from './cosmos/Scene'
+import { CosmosDetails, CosmosWorkspace } from './cosmos/Workspace'
 import { type SolarCamera } from './solar/Scene'
 import { SolarWorkspace, SolarDetails } from './solar/Workspace'
 import { days, elements, state, type SolarObject } from './solar/dynamics'
@@ -219,6 +228,22 @@ function App() {
   const [solarAdded, setSolarAdded] = useState<SolarObject[]>(() => saved('solarTracked', []))
   const [solarFailed, setSolarFailed] = useState(false)
 
+  const [activeCosmic, setActiveCosmic] = useState<CosmicObject>(() => {
+    if (initialHash.presetKey === 'blackholes') return cosmicById.get('bh-sgra') ?? cosmicCatalog[0]
+    if (initialHash.presetKey === 'galaxies') return cosmicById.get('gal-andromeda') ?? cosmicCatalog[0]
+    if (initialHash.presetKey === 'nebulae') return cosmicById.get('neb-orion') ?? cosmicCatalog[0]
+    if (initialHash.presetKey === 'exoplanets') return cosmicById.get('sys-trappist1') ?? cosmicCatalog[0]
+    return cosmicById.get('sys-trappist1') ?? cosmicCatalog[0]
+  })
+  const [activeExoplanet, setActiveExoplanet] = useState<Exoplanet | null>(null)
+  const [cosmosMode, setCosmosMode] = useState<CosmosViewMode>(() =>
+    initialHash.presetKey === 'exoplanets'
+      ? 'system'
+      : initialHash.presetKey === 'blackholes'
+        ? 'blackhole'
+        : 'map',
+  )
+
   const [tracks, setTracks] = useState<Track[]>(() => saved('unifiedTracks', defaultUnifiedTracks))
   const [earthSelection, setEarthSelection] = useState<EarthSelection>(() => ({
     type: 'orbit',
@@ -243,7 +268,8 @@ function App() {
   const input = useRef<HTMLInputElement>(null)
   const camera = useRef<CameraControls>(null)
   const sunCamera = useRef<SolarCamera>(null)
-  const controls = frame === 'solar' ? sunCamera : camera
+  const cosmosCamera = useRef<CosmosCamera>(null)
+  const controls = frame === 'cosmos' ? cosmosCamera : frame === 'solar' ? sunCamera : camera
   const last = useRef(performance.now())
   const dialog = useRef<HTMLDialogElement>(null)
   const { time, live, playing } = player
@@ -316,6 +342,26 @@ function App() {
       else if (preset.frame === 'earth') setSidebarTab('tracked')
       if (preset.openNea) setSolarTabHint('nea')
       else if (preset.frame === 'solar') setSolarTabHint('objects')
+      if (preset.presetKey === 'blackholes') {
+        setActiveCosmic(cosmicById.get('bh-sgra') ?? cosmicCatalog[0])
+        setActiveExoplanet(null)
+        setCosmosMode('blackhole')
+      } else if (preset.presetKey === 'galaxies') {
+        setActiveCosmic(cosmicById.get('gal-andromeda') ?? cosmicCatalog[0])
+        setActiveExoplanet(null)
+        setCosmosMode('map')
+      } else if (preset.presetKey === 'nebulae') {
+        setActiveCosmic(cosmicById.get('neb-orion') ?? cosmicCatalog[0])
+        setActiveExoplanet(null)
+        setCosmosMode('map')
+      } else if (preset.presetKey === 'exoplanets') {
+        const trap = cosmicById.get('sys-trappist1') ?? cosmicCatalog[0]
+        setActiveCosmic(trap)
+        setActiveExoplanet(trap.planets?.[3] ?? trap.planets?.[0] ?? null)
+        setCosmosMode('system')
+      } else if (preset.presetKey === 'cosmos') {
+        setCosmosMode('map')
+      }
       if (preset.focusWebb) {
         setTarget(webb)
         setWebbFrame(true)
@@ -589,6 +635,10 @@ function App() {
       comets: system ? system.comets.length.toLocaleString('en-US') : '4,095',
       jwst: '1',
       deepspace: deepSpace ? String(deepSpace.missions.length) : '7',
+      systems: String(cosmicCatalog.filter((c) => c.kind === 'Star system').length),
+      nebulae: String(cosmicCatalog.filter((c) => c.kind === 'Nebula').length),
+      blackholes: String(cosmicCatalog.filter((c) => c.kind === 'Black hole').length),
+      galaxies: String(cosmicCatalog.filter((c) => c.kind === 'Galaxy').length),
     }),
     [satFieldData, debrisFieldData, launchFeed, system, deepSpace],
   )
@@ -722,6 +772,31 @@ function App() {
     )
   }
 
+  function selectCosmicObject(obj: CosmicObject, planet?: Exoplanet) {
+    const layerId =
+      obj.kind === 'Star system'
+        ? 'systems'
+        : obj.kind === 'Nebula'
+          ? 'nebulae'
+          : obj.kind === 'Black hole'
+            ? 'blackholes'
+            : 'galaxies'
+    if (!dataLayers[layerId]) setDataLayers((prev) => ({ ...prev, [layerId]: true }))
+    setFrame('cosmos')
+    setActiveCosmic(obj)
+    if (planet) {
+      setActiveExoplanet(planet)
+      setCosmosMode('system')
+    } else {
+      setActiveExoplanet(null)
+      setCosmosMode('map')
+    }
+    setPanel(null)
+    setMobileList(false)
+    setMobileDetails(true)
+    if (location.hash !== '#cosmos') history.replaceState(null, '', '#cosmos')
+  }
+
   function switchFrame(next: Frame, openLaunches = false) {
     setFrame(next)
     setPanel(null)
@@ -733,6 +808,8 @@ function App() {
     } else if (next === 'earth') {
       setSidebarTab('tracked')
       if (location.hash !== '#earth') history.replaceState(null, '', '#earth')
+    } else if (next === 'cosmos') {
+      if (location.hash !== '#cosmos') history.replaceState(null, '', '#cosmos')
     } else {
       setWebbFrame(false)
       if (location.hash !== '#solar') history.replaceState(null, '', '#solar')
@@ -747,13 +824,15 @@ function App() {
     Math.abs(time - Date.parse(activeEarthOrbit.entry.EPOCH + 'Z')) > 7 * 86400000
 
   const dialogSubject =
-    frame === 'solar'
-      ? currentSolar
-      : earthSelection.type === 'solar'
-        ? activeEarthSolar
-        : earthSelection.type === 'orbit'
-          ? activeEarthOrbit
-          : null
+    frame === 'cosmos'
+      ? null
+      : frame === 'solar'
+        ? currentSolar
+        : earthSelection.type === 'solar'
+          ? activeEarthSolar
+          : earthSelection.type === 'orbit'
+            ? activeEarthOrbit
+            : null
 
   const dialogTitle =
     panel === 'settings'
@@ -762,9 +841,13 @@ function App() {
         ? 'Using OrbitScope'
         : panel === 'date'
           ? 'Set time (UTC)'
-          : frame === 'earth' && earthSelection.type === 'launch' && activeLaunch
-            ? activeLaunch.name
-            : dialogSubject?.name ?? 'Details'
+          : frame === 'cosmos'
+            ? activeExoplanet && cosmosMode === 'system'
+              ? activeExoplanet.name
+              : activeCosmic.name
+            : frame === 'earth' && earthSelection.type === 'launch' && activeLaunch
+              ? activeLaunch.name
+              : dialogSubject?.name ?? 'Details'
 
   const earthSolarModel = useMemo(() => {
     if (!activeEarthSolar || activeEarthSolar.kind === 'Star' || activeEarthSolar.kind === 'Spacecraft')
@@ -848,6 +931,16 @@ function App() {
             <Rocket size={16} />
             <span>Launches</span>
           </button>
+          <button
+            type="button"
+            aria-current={frame === 'cosmos' ? 'page' : undefined}
+            aria-label="Deep Cosmos frame"
+            title="Star systems, exoplanets, nebulae, black holes & galaxies"
+            onClick={() => switchFrame('cosmos')}
+          >
+            <Sparkles size={16} />
+            <span>Cosmos</span>
+          </button>
         </nav>
         <button aria-label="Search objects" className="mobile-search" data-pop onClick={showSearch}>
           <Search size={20} />
@@ -870,6 +963,7 @@ function App() {
             setSidebarTab('launches')
             selectLaunchById(id, true)
           }}
+          onSelectCosmic={selectCosmicObject}
         />
         <div className="utilities">
           <button
@@ -896,8 +990,25 @@ function App() {
         </div>
       </header>
 
-      <main className={frame === 'solar' ? 'solar' : ''}>
-        {frame === 'solar' ? (
+      <main className={frame === 'solar' || frame === 'cosmos' ? 'solar' : ''}>
+        {frame === 'cosmos' ? (
+          <CosmosWorkspace
+            dataLayers={dataLayers}
+            active={activeCosmic}
+            activePlanet={activeExoplanet}
+            mode={cosmosMode}
+            setMode={setCosmosMode}
+            selectObject={setActiveCosmic}
+            selectPlanet={setActiveExoplanet}
+            onEnterSolar={() => switchFrame('solar')}
+            time={time}
+            showPaths={displayLayers.paths}
+            showLabels={displayLayers.labels}
+            camera={cosmosCamera}
+            search={showSearch}
+            details={() => setPanel('details')}
+          />
+        ) : frame === 'solar' ? (
           system && currentSolar ? (
             <SolarWorkspace
               catalog={system}
@@ -915,6 +1026,7 @@ function App() {
               setAdded={setSolarAdded}
               select={(obj) => selectSolarObject(obj, false)}
               onEnterEarth={() => switchFrame('earth')}
+              onEnterCosmos={() => switchFrame('cosmos')}
               layers={{
                 paths: displayLayers.paths,
                 labels: displayLayers.labels,
@@ -1666,6 +1778,12 @@ function App() {
                 .
               </p>
             </>
+          )}
+          {panel === 'details' && frame === 'cosmos' && (
+            <CosmosDetails
+              obj={activeCosmic}
+              planet={cosmosMode === 'system' ? activeExoplanet : null}
+            />
           )}
           {panel === 'details' && frame === 'earth' && earthSelection.type === 'launch' && activeLaunch && (
             <LaunchDetailsBody

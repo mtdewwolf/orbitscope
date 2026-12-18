@@ -1055,3 +1055,139 @@ aside .tracked .tracks {
     padding: 6px 12px;
   }
 }
+
+/* --- Deep Cosmos: Star Systems, Exoplanets, Nebulae, Black Holes & Galaxies --- */
+.layer-presets {
+  flex-wrap: wrap;
+}
+
+.cosmos-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 10px 6px;
+}
+
+.cosmos-filters button {
+  flex: 1 1 auto;
+  padding: 5px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: rgba(14, 24, 41, 0.72);
+  color: var(--muted);
+  font: 560 11px 'Inter Variable', sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cosmos-filters button[aria-selected='true'] {
+  background: rgba(199, 184, 255, 0.16);
+  border-color: #c7b8ff77;
+  color: #f0eaff;
+}
+
+.cosmos-scales {
+  display: flex;
+  gap: 4px;
+  padding: 0 10px 7px;
+}
+
+.cosmos-scales button {
+  flex: 1;
+  padding: 4px 5px;
+  border-radius: 6px;
+  border: 1px solid rgba(138, 174, 214, 0.18);
+  background: rgba(9, 17, 30, 0.65);
+  color: var(--muted);
+  font: 540 10.5px 'Inter Variable', sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cosmos-scales button.chosen {
+  background: rgba(83, 229, 255, 0.14);
+  border-color: #53e5ff66;
+  color: #d6f7ff;
+}
+
+.cosmos-tracks {
+  max-height: 220px;
+}
+
+.cosmos-badge {
+  display: grid !important;
+  place-items: center;
+  background: rgba(16, 28, 48, 0.9) !important;
+  border: 1px solid currentColor;
+}
+
+.cosmos-list .fact-teaser {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  margin: 10px 0 12px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(199, 184, 255, 0.25);
+  background: rgba(16, 26, 46, 0.72);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cosmos-list .fact-teaser:hover {
+  border-color: rgba(199, 184, 255, 0.55);
+}
+
+.cosmos-list .fact-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #d6c8ff;
+}
+
+.cosmos-list .fact-teaser p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #b7c8e0;
+}
+
+.cosmos-fact-box {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(24, 38, 66, 0.65);
+  border: 1px solid rgba(199, 184, 255, 0.28);
+}
+
+.cosmos-marker span {
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+}
+
+.cosmos-list .details .summary .name {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cosmos-list .details .summary .name strong,
+.cosmos-list .details .summary .name small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .cosmos-list .fact-teaser {
+    margin: 6px 0 0;
+    padding: 7px 9px;
+  }
+  .cosmos-list .fact-teaser p {
+    display: none;
+  }
+  .cosmos-list .details .metrics {
+    margin-bottom: 4px;
+  }
+}

@@ -23,9 +23,9 @@ import { displayPosition } from '../src/orbits.ts'
 import { webb, webbState } from '../src/solar/webb.ts'
 import { groupLaunchPins } from '../src/launches/data.ts'
 
-test('all 12 data layers can be enabled at once, cleared, and sanitized', () => {
-  assert.equal(layerCatalog.length, 12)
-  assert.equal(activeLayerCount(allDataLayers), 12)
+test('all 16 data layers can be enabled at once, cleared, and sanitized', () => {
+  assert.equal(layerCatalog.length, 16)
+  assert.equal(activeLayerCount(allDataLayers), 16)
   assert.equal(allLayersEnabled(allDataLayers), true)
   assert.equal(hasAnyEarthLayer(allDataLayers), true)
   assert.equal(hasAnySolarLayer(allDataLayers), true)
@@ -40,7 +40,8 @@ test('all 12 data layers can be enabled at once, cleared, and sanitized', () => 
   assert.equal(partial.planets, false)
   assert.equal(partial.fragments, true)
   assert.equal(partial.deepspace, true)
-  assert.equal(activeLayerCount(partial), 10)
+  assert.equal(partial.galaxies, true)
+  assert.equal(activeLayerCount(partial), 14)
 })
 
 test('earth and solar objects map cleanly to their data layers', () => {
@@ -93,6 +94,15 @@ test('hash presets configure camera frames and layers without breaking legacy ro
   assert.equal(jwst.frame, 'solar')
   assert.equal(jwst.patch.jwst, true)
   assert.equal(jwst.focusWebb, true)
+
+  const cosmos = parseHashPreset('#cosmos')
+  assert.equal(cosmos.frame, 'cosmos')
+  assert.equal(cosmos.patch.galaxies, true)
+  assert.equal(cosmos.patch.blackholes, true)
+
+  const exo = parseHashPreset('#exoplanets')
+  assert.equal(exo.frame, 'cosmos')
+  assert.equal(exo.presetKey, 'exoplanets')
 })
 
 test('ecliptic-to-ECI and JWST rotating-frame transforms preserve distances and align anti-Sun', () => {

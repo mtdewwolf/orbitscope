@@ -39,6 +39,7 @@ type Props = {
   layers: SolarLayers
   select: (obj: SolarObject) => void
   onEnterEarth?: () => void
+  onEnterCosmos?: () => void
   camera: RefObject<SolarCamera | null>
   focus: boolean
 }
@@ -286,6 +287,7 @@ export function SolarScene(props: Props) {
   last.current = props
   const [glError, setGlError] = useState('')
   const [earthZoomPrompt, setEarthZoomPrompt] = useState(false)
+  const [cosmosZoomPrompt, setCosmosZoomPrompt] = useState(false)
 
   useEffect(() => {
     const area = host.current!
@@ -312,6 +314,7 @@ export function SolarScene(props: Props) {
     let particles: Point3[] = []
     let sampleTime = -Infinity
     let lastEarthPrompt = false
+    let lastCosmosPrompt = false
 
     const starProg = createProgram(gl, STAR_VS, STAR_FS)
     const sphereProg = createProgram(gl, SPHERE_VS, SPHERE_FS)
@@ -634,11 +637,16 @@ export function SolarScene(props: Props) {
             ? toWorld({ x: 920000, y: 0, z: 0 })
             : [0, 0, 0]
 
-      // Show seamless Earth transition pill when zoomed deep into Earth in Solar view
+      // Show seamless Earth transition pill when zoomed deep into Earth, or Cosmos when zoomed far out
       const showEarthPrompt = !local && active.name === 'Earth' && zoom >= 4.2 && Boolean(now.onEnterEarth)
       if (showEarthPrompt !== lastEarthPrompt) {
         lastEarthPrompt = showEarthPrompt
         setEarthZoomPrompt(showEarthPrompt)
+      }
+      const showCosmosPrompt = !local && zoom <= 0.34 && Boolean(now.onEnterCosmos)
+      if (showCosmosPrompt !== lastCosmosPrompt) {
+        lastCosmosPrompt = showCosmosPrompt
+        setCosmosZoomPrompt(showCosmosPrompt)
       }
 
       // Perspective camera orbiting focusCenter
@@ -1128,6 +1136,15 @@ export function SolarScene(props: Props) {
           onClick={props.onEnterEarth}
         >
           Zoom into CesiumRS Earth ↘
+        </button>
+      )}
+      {cosmosZoomPrompt && props.onEnterCosmos && (
+        <button
+          type="button"
+          className="panel zoom-handoff"
+          onClick={props.onEnterCosmos}
+        >
+          Zoom out to Galaxies &amp; Deep Cosmos ↗
         </button>
       )}
       <canvas ref={glCanvas} className="cesium-gl" />

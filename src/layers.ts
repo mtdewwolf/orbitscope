@@ -3,7 +3,7 @@ import { isStarlink } from './orbits.ts'
 import type { Point3, SolarObject } from './solar/dynamics.ts'
 import { isDeepSpaceId } from './solar/deepspace.ts'
 
-export type Frame = 'solar' | 'earth'
+export type Frame = 'solar' | 'earth' | 'cosmos'
 
 export type DataLayerId =
   | 'starlink'
@@ -18,6 +18,10 @@ export type DataLayerId =
   | 'comets'
   | 'jwst'
   | 'deepspace'
+  | 'systems'
+  | 'nebulae'
+  | 'blackholes'
+  | 'galaxies'
 
 export type DataLayers = Record<DataLayerId, boolean>
 
@@ -34,7 +38,7 @@ export type DisplayLayers = {
 export type LayerMeta = {
   id: DataLayerId
   label: string
-  group: 'earth' | 'solar'
+  group: 'earth' | 'solar' | 'cosmos'
   color: string
   summary: string
 }
@@ -124,6 +128,34 @@ export const layerCatalog: readonly LayerMeta[] = [
     color: '#f9c74f',
     summary: 'Voyager 1/2, Parker, New Horizons, Europa Clipper, Psyche, Lucy',
   },
+  {
+    id: 'systems',
+    label: 'Star systems',
+    group: 'cosmos',
+    color: '#ffe082',
+    summary: 'Nearby stars & 28 confirmed exoplanets',
+  },
+  {
+    id: 'nebulae',
+    label: 'Nebulae',
+    group: 'cosmos',
+    color: '#ff70a6',
+    summary: 'Orion, Crab, Pillars of Creation, Carina, Helix & more',
+  },
+  {
+    id: 'blackholes',
+    label: 'Black holes',
+    group: 'cosmos',
+    color: '#ff922b',
+    summary: 'Sagittarius A*, M87*, Cygnus X-1, Gaia BH1, TON 618',
+  },
+  {
+    id: 'galaxies',
+    label: 'Galaxies',
+    group: 'cosmos',
+    color: '#c7b8ff',
+    summary: 'Milky Way, Andromeda, Whirlpool, Sombrero, Cartwheel, GN-z11',
+  },
 ] as const
 
 export const earthLayerIds: readonly DataLayerId[] = layerCatalog
@@ -132,6 +164,10 @@ export const earthLayerIds: readonly DataLayerId[] = layerCatalog
 
 export const solarLayerIds: readonly DataLayerId[] = layerCatalog
   .filter((l) => l.group === 'solar')
+  .map((l) => l.id)
+
+export const cosmosLayerIds: readonly DataLayerId[] = layerCatalog
+  .filter((l) => l.group === 'cosmos')
   .map((l) => l.id)
 
 export const allDataLayers: DataLayers = {
@@ -147,6 +183,10 @@ export const allDataLayers: DataLayers = {
   comets: true,
   jwst: true,
   deepspace: true,
+  systems: true,
+  nebulae: true,
+  blackholes: true,
+  galaxies: true,
 }
 
 export const noDataLayers: DataLayers = {
@@ -162,6 +202,10 @@ export const noDataLayers: DataLayers = {
   comets: false,
   jwst: false,
   deepspace: false,
+  systems: false,
+  nebulae: false,
+  blackholes: false,
+  galaxies: false,
 }
 
 export const solarOnlyLayers: DataLayers = {
@@ -173,6 +217,14 @@ export const solarOnlyLayers: DataLayers = {
   comets: true,
   jwst: true,
   deepspace: true,
+}
+
+export const cosmosOnlyLayers: DataLayers = {
+  ...noDataLayers,
+  systems: true,
+  nebulae: true,
+  blackholes: true,
+  galaxies: true,
 }
 
 export const earthOnlyLayers: DataLayers = {
@@ -226,6 +278,10 @@ export function hasAnySolarLayer(layers: DataLayers) {
   )
 }
 
+export function hasAnyCosmicLayer(layers: DataLayers) {
+  return layers.systems || layers.nebulae || layers.blackholes || layers.galaxies
+}
+
 export function layerForEarthEntry(entry: Entry): 'starlink' | 'satellites' | 'fragments' | 'rockets' {
   if (entry.OBJECT_TYPE === 'R/B') return 'rockets'
   if (entry.OBJECT_TYPE === 'DEB') return 'fragments'
@@ -270,6 +326,11 @@ export type HashPreset = {
     | 'jwst'
     | 'deepspace'
     | 'nea'
+    | 'cosmos'
+    | 'galaxies'
+    | 'nebulae'
+    | 'blackholes'
+    | 'exoplanets'
 }
 
 export function parseHashPreset(hash: string): HashPreset {
@@ -327,6 +388,36 @@ export function parseHashPreset(hash: string): HashPreset {
         patch: { planets: true, asteroids: true },
         openNea: true,
         presetKey: 'nea',
+      }
+    case '#cosmos':
+      return {
+        frame: 'cosmos',
+        patch: { systems: true, nebulae: true, blackholes: true, galaxies: true },
+        presetKey: 'cosmos',
+      }
+    case '#galaxies':
+      return {
+        frame: 'cosmos',
+        patch: { galaxies: true },
+        presetKey: 'galaxies',
+      }
+    case '#nebulae':
+      return {
+        frame: 'cosmos',
+        patch: { nebulae: true },
+        presetKey: 'nebulae',
+      }
+    case '#blackholes':
+      return {
+        frame: 'cosmos',
+        patch: { blackholes: true },
+        presetKey: 'blackholes',
+      }
+    case '#exoplanets':
+      return {
+        frame: 'cosmos',
+        patch: { systems: true },
+        presetKey: 'exoplanets',
       }
     case '#solar':
       return {

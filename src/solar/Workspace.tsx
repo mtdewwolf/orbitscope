@@ -50,6 +50,7 @@ type Props = {
   added: SolarObject[]
   setAdded: (fn: (prev: SolarObject[]) => SolarObject[]) => void
   onEnterEarth: () => void
+  onEnterCosmos?: () => void
   camera: RefObject<SolarCamera | null>
   search: () => void
   details: () => void
@@ -191,6 +192,7 @@ export function SolarWorkspace({
   added,
   setAdded,
   onEnterEarth,
+  onEnterCosmos,
   camera,
   search,
   details,
@@ -355,6 +357,7 @@ export function SolarWorkspace({
         layers={layers}
         select={choose}
         onEnterEarth={onEnterEarth}
+        onEnterCosmos={onEnterCosmos}
         camera={sceneCamera}
         focus={focus}
       />

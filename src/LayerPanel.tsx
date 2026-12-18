@@ -3,6 +3,8 @@ import {
   activeLayerCount,
   allDataLayers,
   allLayersEnabled,
+  cosmosLayerIds,
+  cosmosOnlyLayers,
   earthLayerIds,
   earthOnlyLayers,
   layerCatalog,
@@ -55,6 +57,7 @@ export function LayerPanel({
   const isAll = allLayersEnabled(dataLayers)
   const earthGroupOn = earthLayerIds.every((id) => dataLayers[id])
   const solarGroupOn = solarLayerIds.every((id) => dataLayers[id])
+  const cosmosGroupOn = cosmosLayerIds.every((id) => dataLayers[id])
 
   function toggleData(id: DataLayerId) {
     setDataLayers({ ...dataLayers, [id]: !dataLayers[id] })
@@ -68,7 +71,9 @@ export function LayerPanel({
   const displayKeys: (keyof DisplayLayers)[] =
     frame === 'earth'
       ? ['paths', 'labels', 'hdTiles', 'clouds', 'lights', 'graticule', 'realScale']
-      : ['paths', 'labels', 'realScale']
+      : frame === 'cosmos'
+        ? ['paths', 'labels']
+        : ['paths', 'labels', 'realScale']
 
   return (
     <div className="layers pop" data-pop>
@@ -104,6 +109,12 @@ export function LayerPanel({
               title="Planets, dwarfs, moons, asteroids, comets and JWST"
             >
               Solar
+            </button>
+            <button
+              onClick={() => setDataLayers({ ...cosmosOnlyLayers })}
+              title="Star systems, exoplanets, nebulae, black holes and galaxies"
+            >
+              Cosmos
             </button>
             <button
               onClick={() => setDataLayers({ ...noDataLayers })}
@@ -163,6 +174,43 @@ export function LayerPanel({
               </div>
               {layerCatalog
                 .filter((m) => m.group === 'solar')
+                .map((meta) => (
+                  <button
+                    key={meta.id}
+                    className="toggle layer-row"
+                    role="switch"
+                    aria-checked={dataLayers[meta.id]}
+                    title={meta.summary}
+                    onClick={() => toggleData(meta.id)}
+                  >
+                    <span className="layer-name">
+                      <em
+                        className="swatch"
+                        style={{
+                          background: dataLayers[meta.id] ? meta.color : 'transparent',
+                          borderColor: meta.color,
+                        }}
+                      />
+                      <span>{meta.label}</span>
+                      {counts[meta.id] && <small>{counts[meta.id]}</small>}
+                    </span>
+                    <i />
+                  </button>
+                ))}
+            </div>
+
+            <div className="layer-group">
+              <div className="layer-group-head">
+                <span>Deep Cosmos</span>
+                <button
+                  className="group-toggle"
+                  onClick={() => toggleGroup(cosmosLayerIds, cosmosGroupOn)}
+                >
+                  {cosmosGroupOn ? 'Hide all' : 'Show all'}
+                </button>
+              </div>
+              {layerCatalog
+                .filter((m) => m.group === 'cosmos')
                 .map((meta) => (
                   <button
                     key={meta.id}
