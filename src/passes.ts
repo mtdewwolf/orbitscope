@@ -133,7 +133,7 @@ export function observerSunElevationDeg(observer: ObserverLocation, timeMs: numb
   return radiansToDegrees(Math.asin(Math.max(-1, Math.min(1, sinEl))))
 }
 
-function lookAtTime(
+export function lookAtTime(
   body: Body,
   obsGd: { longitude: number; latitude: number; height: number },
   timeMs: number,

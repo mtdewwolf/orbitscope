@@ -1339,3 +1339,38 @@ dd {
     height: 29px;
   }
 }
+.observatory-notice {
+  position: fixed;
+  z-index: 200;
+  top: max(12px,env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90vw;
+  padding: 14px 20px;
+  background: #102e42;
+  color: #a7efff;
+  border: 1px solid #367996;
+  border-radius: 12px;
+  box-shadow: 0 8px 32px #0008;
+}
+@media (max-width: 1350px) {
+  header .modes button[aria-label="Observatory"] span { display:none }
+}
+.aurora-time {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 3;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #84f8cb;
+  background: #08192ceb;
+  font-size: 11px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .aurora-time { top: 62px; }
+}

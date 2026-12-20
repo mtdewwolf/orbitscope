@@ -33,12 +33,14 @@ type Props = {
 function formatSwitchLabel(key: keyof DisplayLayers, frame: Frame) {
   if (key === 'realScale') return frame === 'solar' ? 'True distance scale' : 'True altitude scale'
   return {
+    lightTime: 'Earth light delay',
     paths: 'Orbit paths',
     labels: 'Object labels',
     clouds: 'Cloud cover',
     lights: 'Night lights & sun',
     graticule: 'Lat/lon graticule',
     hdTiles: 'HD Earth imagery tiles',
+    aurora: 'NOAA aurora forecast',
   }[key]
 }
 
@@ -70,10 +72,10 @@ export function LayerPanel({
 
   const displayKeys: (keyof DisplayLayers)[] =
     frame === 'earth'
-      ? ['paths', 'labels', 'hdTiles', 'clouds', 'lights', 'graticule', 'realScale']
+      ? ['paths', 'labels', 'hdTiles', 'clouds', 'lights', 'aurora', 'graticule', 'realScale']
       : frame === 'cosmos'
         ? ['paths', 'labels']
-        : ['paths', 'labels', 'realScale']
+        : ['paths', 'labels', 'realScale', 'lightTime']
 
   return (
     <div className="layers pop" data-pop>
@@ -116,10 +118,7 @@ export function LayerPanel({
             >
               Cosmos
             </button>
-            <button
-              onClick={() => setDataLayers({ ...noDataLayers })}
-              title="Hide all object layers"
-            >
+            <button onClick={() => setDataLayers({ ...noDataLayers })} title="Hide all object layers">
               Clear
             </button>
           </div>
@@ -246,9 +245,7 @@ export function LayerPanel({
                   className="toggle"
                   role="switch"
                   aria-checked={displayLayers[key]}
-                  onClick={() =>
-                    setDisplayLayers({ ...displayLayers, [key]: !displayLayers[key] })
-                  }
+                  onClick={() => setDisplayLayers({ ...displayLayers, [key]: !displayLayers[key] })}
                 >
                   {formatSwitchLabel(key, frame)}
                   <i />

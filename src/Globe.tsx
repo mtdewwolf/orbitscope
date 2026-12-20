@@ -1,4 +1,8 @@
+import { belts, beam, useReports } from './universe/reports'
+import { sample, type Flight, type TrackPoint } from './universe/flight'
+import { useNavigation } from './universe/Navigation'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { useAurora } from './observatory/aurora'
 import { gstime } from 'satellite.js'
 import { ObjectIcon } from './ObjectIcon'
 import { orbitField, type Field } from './orbitField'
@@ -13,12 +17,7 @@ import {
   type Entry,
   type Track,
 } from './orbits'
-import {
-  eclipticToEci,
-  outerShellRadius,
-  webbRotatingToEci,
-  type DataLayers,
-} from './layers'
+import { eclipticToEci, outerShellRadius, webbRotatingToEci, type DataLayers } from './layers'
 import {
   applyNdcShift,
   eciToEcefMeters,
@@ -53,6 +52,7 @@ export type Layers = {
   realScale: boolean
   graticule?: boolean
   hdTiles?: boolean
+  aurora?: boolean
 }
 export type SceneObject = Body & Track
 export type SolarOverlay = {
@@ -73,9 +73,10 @@ type Props = {
   site?: { point: { lat: number; lon: number } | null; label: string }
   observer?: ObserverLocation | null
   showObserver?: boolean
-  onEnterSolar?: () => void
   fields?: Field[]
   launchPins?: LaunchPin[]
+  flight?: Flight
+  launchEpoch?: number
   selectedLaunchId?: string
   selectLaunch?: (id: string) => void
   solarOverlay?: SolarOverlay
@@ -104,7 +105,8 @@ const MIN_PITCH = -90 * deg
 const MAX_PITCH = -18 * deg
 
 const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x))
-const wrapLon = (lon: number) => ((((lon + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI
+const wrapLon = (lon: number) =>
+  ((((lon + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI
 
 function hexToRgba(hex: string, alpha: number): [number, number, number, number] {
   const clean = hex.replace('#', '')
@@ -136,6 +138,7 @@ precision highp float;
 uniform sampler2D u_day;
 uniform sampler2D u_night;
 uniform sampler2D u_cloud;
+uniform sampler2D u_aurora;
 uniform vec3 u_eye;
 uniform vec3 u_sun;
 uniform float u_clouds;
@@ -173,7 +176,7 @@ void main() {
   float rimLit = mix(0.65, 0.22 + 0.85 * dayFactor, u_lights);
   vec3 atmo = vec3(0.28, 0.62, 1.0) * rim * rimLit * 0.78;
 
-  vec3 color = surface + cities + atmo;
+  vec3 color = surface + cities + atmo + texture2D(u_aurora, v_uv).rgb;
   gl_FragColor = vec4(color, 1.0);
 }`
 
@@ -200,6 +203,7 @@ precision highp float;
 uniform sampler2D u_tile;
 uniform sampler2D u_night;
 uniform sampler2D u_cloud;
+uniform sampler2D u_aurora;
 uniform vec3 u_eye;
 uniform vec3 u_sun;
 uniform float u_clouds;
@@ -232,7 +236,7 @@ void main() {
   float rimLit = mix(0.65, 0.22 + 0.85 * dayFactor, u_lights);
   vec3 atmo = vec3(0.28, 0.62, 1.0) * rim * rimLit * 0.72;
 
-  gl_FragColor = vec4(surface + cities + atmo, u_alpha);
+  gl_FragColor = vec4(surface + cities + atmo + texture2D(u_aurora, v_globeUv).rgb, u_alpha);
 }`
 
 const HALO_FS = `
@@ -449,7 +453,7 @@ function solarBodyDisplayPoint(
       const mission = deepSpace?.missions.find((m) => m.id === obj.id)
       if (!mission) return null
       const st = deepSpaceState(mission, time, earthHelio)
-      if (!st) return null
+      if (!st?.inRange) return null
       const relEcl = {
         x: st.point.x - earthHelio.x,
         y: st.point.y - earthHelio.y,
@@ -486,12 +490,20 @@ function solarBodyDisplayPoint(
 }
 
 export function Globe(props: Props) {
+  const forecast = useAurora(!!props.layers.aurora)
+  const oval = useRef<Uint8Array | undefined>(undefined)
+  oval.current = props.layers.aurora ? forecast.data : undefined
+  const links = useReports('links', !!props.solarOverlay?.dataLayers.groundLinks)
+  const fire = useReports('fire', !!props.solarOverlay?.dataLayers.showers)
+  const observations = useRef({ links, fire })
+  if (links !== observations.current.links || fire !== observations.current.fire)
+    observations.current = { links, fire }
   const latest = useRef(props)
   latest.current = props
   const [engineReady, setEngineReady] = useState(false)
   const [glError, setGlError] = useState('')
   const [tileZoom, setTileZoom] = useState(0)
-  const [farZoomOut, setFarZoomOut] = useState(false)
+  const navigation = useNavigation()
   const pin = useRef<HTMLDivElement>(null)
   const observerPin = useRef<HTMLDivElement>(null)
   const tooltip = useRef<HTMLDivElement>(null)
@@ -520,7 +532,8 @@ export function Globe(props: Props) {
       setGlError('WebGL is unavailable in this browser.')
       return
     }
-    const isWebGL2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext
+    const isWebGL2 =
+      typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext
     if (!isWebGL2 && !gl.getExtension('OES_element_index_uint')) {
       setGlError('WebGL 32-bit index extension is unavailable.')
       return
@@ -533,6 +546,10 @@ export function Globe(props: Props) {
       dpr = 1,
       frameId = 0,
       dirty = true
+    const flightPaths = new WeakMap<TrackPoint[], Float32Array>()
+    const radiation = belts()
+    let previousData: typeof observations.current | undefined
+    let fireVertices = new Float32Array(0)
     let prev: Props | undefined
     let prevSolarBodies: SolarObject[] | undefined
     let lastFrame: CameraFrame | null = null
@@ -561,6 +578,14 @@ export function Globe(props: Props) {
     }
 
     let cam: CamState = initialCamera()
+    const entry = navigation?.enter('earth')
+    if (entry)
+      cam = {
+        ...cam,
+        range: entry.value,
+        lon: entry.angle?.az ?? cam.lon,
+        lat: entry.angle?.tilt ?? cam.lat,
+      }
     let flight: { from: CamState; to: CamState; start: number; duration: number } | null = null
 
     const globeProgram = makeProgram(gl, GLOBE_VS, GLOBE_FS)
@@ -572,11 +597,34 @@ export function Globe(props: Props) {
       dirty = true
     })
     let lastReportedTileZoom = 0
-    let lastReportedFar = false
 
     const dayTex = createPlaceholderTexture(gl, [18, 42, 82, 255])
     const nightTex = createPlaceholderTexture(gl, [0, 0, 0, 255])
     const cloudTex = createPlaceholderTexture(gl, [0, 0, 0, 255])
+    const auroraTex = createPlaceholderTexture(gl, [0, 0, 0, 255])
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    let uploaded: Uint8Array | undefined
+    function bindAurora(program: Program) {
+      gl!.activeTexture(gl!.TEXTURE3)
+      gl!.bindTexture(gl!.TEXTURE_2D, auroraTex)
+      if (uploaded !== oval.current) {
+        uploaded = oval.current
+        gl!.texImage2D(
+          gl!.TEXTURE_2D,
+          0,
+          gl!.RGBA,
+          uploaded ? 360 : 1,
+          uploaded ? 181 : 1,
+          0,
+          gl!.RGBA,
+          gl!.UNSIGNED_BYTE,
+          uploaded ?? new Uint8Array(4),
+        )
+      }
+      gl!.uniform1i(program.uniform('u_aurora'), 3)
+    }
 
     let globeVbo: WebGLBuffer | null = null
     let globeIbo: WebGLBuffer | null = null
@@ -659,6 +707,11 @@ export function Globe(props: Props) {
 
     function zoomBy(factor: number) {
       // factor > 1 zooms IN (smaller range), factor < 1 zooms OUT (larger range)
+      if (
+        !latest.current.site &&
+        navigation?.move('earth', cam.range / factor, { az: cam.lon, tilt: cam.lat })
+      )
+        return
       cam = { ...cam, range: clamp(cam.range / factor, MIN_RANGE, maxRange()) }
       flight = null
       dirty = true
@@ -667,6 +720,7 @@ export function Globe(props: Props) {
     props.camera.current = {
       zoom: zoomBy,
       reset() {
+        navigation?.move('earth', DEFAULT_RANGE)
         flyTo(initialCamera(), 700)
       },
       focus(id) {
@@ -876,6 +930,7 @@ export function Globe(props: Props) {
         gl!.activeTexture(gl!.TEXTURE2)
         gl!.bindTexture(gl!.TEXTURE_2D, cloudTex)
         gl!.uniform1i(p.uniform('u_cloud'), 2)
+        bindAurora(p)
       }
       gl!.bindBuffer(gl!.ARRAY_BUFFER, globeVbo)
       const locs: number[] = []
@@ -941,6 +996,7 @@ export function Globe(props: Props) {
             Math.log(flight.from.range) + (Math.log(flight.to.range) - Math.log(flight.from.range)) * k,
           ),
         }
+        navigation?.sync('earth', cam.range)
         if (t >= 1) flight = null
         dirty = true
       }
@@ -948,6 +1004,7 @@ export function Globe(props: Props) {
       if (
         !dirty &&
         prev &&
+        uploaded === oval.current &&
         current.time === prev.time &&
         current.selected === prev.selected &&
         current.selectedLaunchId === prev.selectedLaunchId &&
@@ -956,6 +1013,8 @@ export function Globe(props: Props) {
         current.fields === prev.fields &&
         current.launchPins === prev.launchPins &&
         current.solarOverlay === prev.solarOverlay &&
+        current.flight === prev.flight &&
+        observations.current === previousData &&
         current.layers === prev.layers &&
         current.observer === prev.observer &&
         current.showObserver === prev.showObserver &&
@@ -1066,11 +1125,6 @@ export function Globe(props: Props) {
         lastReportedTileZoom = effectiveZoom
         setTileZoom(effectiveZoom)
       }
-      const isFar = cam.range > (layers.realScale ? 3.2e8 : 1.15e8)
-      if (isFar !== lastReportedFar) {
-        lastReportedFar = isFar
-        setFarZoomOut(isFar)
-      }
       if (tileBatch.tiles.length > 0) {
         gl!.enable(gl!.BLEND)
         gl!.blendFunc(gl!.SRC_ALPHA, gl!.ONE_MINUS_SRC_ALPHA)
@@ -1089,6 +1143,7 @@ export function Globe(props: Props) {
         gl!.activeTexture(gl!.TEXTURE2)
         gl!.bindTexture(gl!.TEXTURE_2D, cloudTex)
         gl!.uniform1i(tileProgram.uniform('u_cloud'), 2)
+        bindAurora(tileProgram)
 
         const locPos = tileProgram.attrib('a_position')
         const locNorm = tileProgram.attrib('a_normal')
@@ -1156,6 +1211,104 @@ export function Globe(props: Props) {
         gl!.disableVertexAttribArray(loc)
       }
 
+      const reports = observations.current
+      if (reports !== previousData) {
+        const coords = reports.fire.rows.flatMap((r) =>
+          r.lat == null || r.lon == null
+            ? []
+            : [...engine!.toCartesian(r.lon * deg, r.lat * deg, 16500)],
+        )
+        fireVertices = new Float32Array(coords)
+        previousData = reports
+      }
+      const layer = current.solarOverlay?.dataLayers
+      if (layer?.showers && fireVertices.length)
+        drawDynamicVertices(
+          gl!.POINTS,
+          fireVertices,
+          fireVertices.length / 3,
+          vp,
+          [1, 0.55, 0.25, 0.74],
+          3 * dpr,
+          true,
+        )
+      if (layer?.belts && cam.range > 9e6) {
+        radiation.forEach((v, i) =>
+          drawDynamicVertices(
+            gl!.POINTS,
+            v,
+            v.length / 3,
+            vp,
+            i ? [0.4, 0.32, 1, 0.18] : [0.3, 0.68, 1, 0.25],
+            1.95 * dpr,
+            true,
+          ),
+        )
+      }
+      if (layer?.groundLinks)
+        for (const station of reports.links.rows) {
+          if (
+            station.kind !== 'Signal' ||
+            station.lon == null ||
+            station.lat == null ||
+            station.el == null ||
+            station.el < 0
+          )
+            continue
+          const base = engine.toCartesian(station.lon * deg, station.lat * deg, 19000)
+          const direction = beam(station)
+          const ray = (f: number) => direction.map((u, i) => base[i] + u * f * 12e6)
+          drawDynamicVertices(
+            gl!.LINES,
+            new Float32Array([...base, ...ray(1)]),
+            2,
+            vp,
+            [0.39, 1, 0.67, 0.65],
+          )
+          drawDynamicVertices(
+            gl!.POINTS,
+            new Float32Array([...base, ...ray((time % 4000) / 4000)]),
+            2,
+            vp,
+            [0.4, 1, 0.65, 1],
+            5 * dpr,
+            true,
+          )
+        }
+      if (current.flight && current.launchEpoch) {
+        const elapsed = (time - current.launchEpoch) / 1000
+        for (const path of [current.flight.points, current.flight.booster]) {
+          if (!path.length) continue
+          const vector = (p: TrackPoint) =>
+            engine!.toCartesian(p.lon * deg, p.lat * deg, Math.max(300, p.km * 1000))
+          let vertices = flightPaths.get(path)
+          if (!vertices) {
+            const coordinates = new Float32Array(path.length * 3)
+            path.forEach((p, i) => coordinates.set(vector(p), i * 3))
+            flightPaths.set(path, coordinates)
+            vertices = coordinates
+          }
+          const main = path === current.flight.points
+          drawDynamicVertices(
+            gl!.LINE_STRIP,
+            vertices,
+            path.length,
+            vp,
+            main ? [0.3, 1, 0.83, 0.97] : [1, 0.65, 0.19, 0.95],
+          )
+          const position = sample(path, elapsed)
+          if (position)
+            drawDynamicVertices(
+              gl!.POINTS,
+              new Float32Array(vector(position)),
+              1,
+              vp,
+              main ? [0.5, 1, 0.89, 1] : [1, 0.67, 0.29, 1],
+              10 * dpr,
+              true,
+            )
+        }
+      }
       // 2d+. Observer location visibility horizon footprint ring (for Overhead Pass mode)
       if (current.showObserver && current.observer) {
         const ring = observerFootprintRing(current.observer, 420, 72)
@@ -1225,8 +1378,7 @@ export function Globe(props: Props) {
         for (const obj of [...shown].sort(
           (a, b) => Number(a.id === selected) - Number(b.id === selected),
         )) {
-          const active =
-            obj.id === selected && !current.selectedLaunchId && !current.selectedSolarId
+          const active = obj.id === selected && !current.selectedLaunchId && !current.selectedSolarId
           let cache = paths.get(obj.id)
           if (
             !cache ||
@@ -1263,6 +1415,7 @@ export function Globe(props: Props) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, w, h)
 
+      const occupied: { x: number; y: number; width: number }[] = []
       const overlayData = current.solarOverlay
       if (overlayData?.catalog && activeSolarBodies.length > 0) {
         const tDays = days(time)
@@ -1294,10 +1447,7 @@ export function Globe(props: Props) {
             if (!distAu) continue
             const rad = outerShellRadius(distAu, layers.realScale)
             const k = rad / distAu
-            const [ex, ey, ez] = eciToEcefMeters(
-              { x: rel.x * k, y: rel.y * k, z: rel.z * k },
-              gmst,
-            )
+            const [ex, ey, ez] = eciToEcefMeters({ x: rel.x * k, y: rel.y * k, z: rel.z * k }, gmst)
             beltVerts[bCount * 3] = ex
             beltVerts[bCount * 3 + 1] = ey
             beltVerts[bCount * 3 + 2] = ez
@@ -1432,13 +1582,9 @@ export function Globe(props: Props) {
           }
           const activeSolar = current.selectedSolarId === obj.id
           const baseSize =
-            obj.kind === 'Spacecraft'
-              ? 13
-              : (solarSizes[obj.name] ?? (obj.kind === 'Comet' ? 5.5 : 5))
+            obj.kind === 'Spacecraft' ? 13 : (solarSizes[obj.name] ?? (obj.kind === 'Comet' ? 5.5 : 5))
           const spriteR = clamp(baseSize * zoomScale, 4.5, 22)
-          const lightAngle = sunScreen
-            ? Math.atan2(sp.y - sunScreen.y, sp.x - sunScreen.x)
-            : 0
+          const lightAngle = sunScreen ? Math.atan2(sp.y - sunScreen.y, sp.x - sunScreen.x) : 0
           drawObject(ctx, obj, sp.x, sp.y, spriteR, lightAngle, activeSolar)
           if (marker) {
             marker.style.display = ''
@@ -1446,7 +1592,23 @@ export function Globe(props: Props) {
             marker.style.setProperty('--diameter', Math.max(22, spriteR * 2 + 4) + 'px')
             const label = marker.firstElementChild as HTMLElement | null
             if (label) {
-              label.style.display = layers.labels || activeSolar ? '' : 'none'
+              const width = Math.min(165, obj.name.length * 7 + 14),
+                x = sp.x - width / 2,
+                y = sp.y + spriteR + 15
+              const clear =
+                x > rail &&
+                y < h - 16 &&
+                x + width < w - 8 &&
+                !occupied.some((b) => Math.abs(b.y - y) < 24 && x + width > b.x && x < b.x + b.width)
+              const visible =
+                activeSolar ||
+                (layers.labels &&
+                  clear &&
+                  (!compact || obj.kind === 'Planet') &&
+                  !current.flight &&
+                  (cam.range < 6e7 || obj.kind === 'Planet' || obj.kind === 'Moon' || obj.id === 'JWST'))
+              label.style.display = visible ? '' : 'none'
+              if (visible) occupied.push({ x, y, width })
               label.style.transform = `translate(-50%, ${spriteR + 6}px)`
             }
           }
@@ -1477,8 +1639,7 @@ export function Globe(props: Props) {
         }
         const [sx, sy, sz] = engine.toCartesian(lp.lon * deg, lp.lat * deg, 14000)
         // Horizon culling on the ellipsoid surface
-        const dotFront =
-          sx * (frame.eye[0] - sx) + sy * (frame.eye[1] - sy) + sz * (frame.eye[2] - sz)
+        const dotFront = sx * (frame.eye[0] - sx) + sy * (frame.eye[1] - sy) + sz * (frame.eye[2] - sz)
         if (dotFront <= 0) {
           el.style.display = 'none'
           continue
@@ -1526,7 +1687,6 @@ export function Globe(props: Props) {
       }
 
       // 5. Tracked Earth object markers projected via CesiumRS viewProjection
-      const occupied: { x: number; y: number; width: number }[] = []
       const cx = earthCenterSp?.x ?? w / 2
       const cy = earthCenterSp?.y ?? h / 2
       for (const obj of [...shown].sort(
@@ -1549,31 +1709,36 @@ export function Globe(props: Props) {
           marker.style.display = 'none'
           continue
         }
-        const isCurrent =
-          obj.id === selected && !current.selectedLaunchId && !current.selectedSolarId
+        const isCurrent = obj.id === selected && !current.selectedLaunchId && !current.selectedSolarId
         marker.style.display = ''
         marker.style.transform = `translate(${sp.x}px,${sp.y}px)`
-        const width = Math.min(
-          180,
-          obj.name.length * (compact ? 6.8 : 8) + (isCurrent ? 52 : 20),
-        )
+        const width = Math.min(180, obj.name.length * (compact ? 6.8 : 8) + (isCurrent ? 52 : 20))
         const label = marker.lastElementChild as HTMLElement
         const toolbar = Math.abs(sp.y - h * 0.5) < 110 ? 74 : sp.y < 78 ? 146 : 8
-        const left = sp.x + width + 25 > w - toolbar || (sp.x < cx - earthScreenR * 0.35 && sp.x - width > rail + 30)
+        const left =
+          sp.x + width + 25 > w - toolbar ||
+          (sp.x < cx - earthScreenR * 0.35 && sp.x - width > rail + 30)
         const x0 = left ? sp.x - width - 14 : sp.x + 14
         let offset = clamp(sp.y, 18, h - 18) - sp.y
         for (const box of occupied) {
           if (x0 + width > box.x && x0 < box.x + box.width && Math.abs(sp.y + offset - box.y) < 30)
             offset = box.y + 32 - sp.y
         }
-        label.style.display = layers.labels ? '' : 'none'
+        const clear = occupied.every(
+          (box) =>
+            Math.abs(box.y - sp.y - offset) > 23 || x0 + width <= box.x || x0 >= box.x + box.width,
+        )
+        const visible =
+          layers.labels &&
+          (isCurrent || (!current.flight && clear && Math.abs(offset) < 48 && cam.range < 6e7))
+        label.style.display = visible ? '' : 'none'
         label.style.setProperty('--dy', offset + 'px')
         marker.classList.toggle('left', left)
         marker.classList.toggle(
           'over-earth',
           Math.hypot(clamp(cx, x0, x0 + width) - cx, sp.y + offset - cy) < earthScreenR + 6,
         )
-        occupied.push({ x: x0, y: sp.y + offset, width })
+        if (visible) occupied.push({ x: x0, y: sp.y + offset, width })
       }
       // Keep refs alive for debugging/picking if needed
       void lastFrame
@@ -1604,6 +1769,7 @@ export function Globe(props: Props) {
       gl.deleteTexture(dayTex)
       gl.deleteTexture(nightTex)
       gl.deleteTexture(cloudTex)
+      gl.deleteTexture(auroraTex)
       props.camera.current = null
     }
   }, [])
@@ -1621,6 +1787,7 @@ export function Globe(props: Props) {
       <div className="galaxy" />
       <canvas ref={glCanvas} className="cesium-gl" />
       <canvas ref={overlayCanvas} className="cesium-overlay" />
+      {props.layers.aurora && <span className="aurora-time">{forecast.label}</span>}
       {glError && (
         <div className="loading" role="alert">
           {glError}
@@ -1638,19 +1805,22 @@ export function Globe(props: Props) {
           <span>{props.observer.label}</span>
         </div>
       )}
+      {props.solarOverlay && (
+        <div className="earth-key">
+          {props.solarOverlay.dataLayers.belts && <span>Belts · schematic</span>}
+          {fire.rows.length > 0 && <span>Fireballs · archive</span>}
+          {links.rows[0]?.at && (
+            <span>
+              DSN · {links.fallback.length ? 'saved ' : ''}
+              {links.rows[0].at.slice(5, 16).replace('T', ' ')} UTC
+            </span>
+          )}
+        </div>
+      )}
       {tileZoom >= 2 && (
         <div className="tile-badge" aria-live="polite">
           HD Imagery · Z{tileZoom}
         </div>
-      )}
-      {farZoomOut && props.onEnterSolar && (
-        <button
-          type="button"
-          className="panel zoom-handoff"
-          onClick={props.onEnterSolar}
-        >
-          Switch to Solar System WebGL ↗
-        </button>
       )}
       <div className="debris-tip" hidden ref={tooltip} />
       {solarBodies.map((o) => (
@@ -1664,8 +1834,7 @@ export function Globe(props: Props) {
           style={{ '--color': o.color } as CSSProperties}
           onClick={() => props.selectSolar?.(o)}
           className={
-            'solar-marker earth-solar-marker ' +
-            (props.selectedSolarId === o.id ? 'highlight' : '')
+            'solar-marker earth-solar-marker ' + (props.selectedSolarId === o.id ? 'highlight' : '')
           }
         >
           <span>{o.id === 'JWST' ? 'JWST' : o.name.split(' · ')[0]}</span>

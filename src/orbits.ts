@@ -71,13 +71,15 @@ export function body(entry: Entry): Body {
   }
 }
 export async function loadCatalog(path: '/catalog.gz' | '/debris.gz') {
-  let paused = false
+  let state = 'snapshot'
   const objects: Entry[] = JSON.parse(
     await readCompressed(path, (headers) => {
-      paused = headers.get('X-Catalog-Refresh') === 'paused'
+      state = headers.get('X-Catalog-Refresh') || 'snapshot'
     }),
   )
-  return { data: new Map(objects.map((o) => [o.NORAD_CAT_ID, o])), paused }
+  if (!objects.length) throw Error('Empty orbital catalog')
+  const epoch = objects.map(o => o.EPOCH).sort()[objects.length >> 1]
+  return { data: new Map(objects.map((o) => [o.NORAD_CAT_ID, o])), state, epoch }
 }
 export const deg = Math.PI / 180
 export function telemetry(object: Body, t: number) {

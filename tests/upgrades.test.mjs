@@ -35,11 +35,13 @@ import {
   projectSolarPoint,
 } from '../src/solar/webgl.ts'
 
-test('deep space catalog includes all 7 JPL Horizons missions with accurate distances and light times', () => {
+test('deep space catalog includes all 12 JPL Horizons missions with accurate distances and light times', () => {
   const catalog = JSON.parse(
     gunzipSync(readFileSync(new URL('../public/solar/deepspace.gz', import.meta.url))),
   )
-  assert.equal(catalog.missions.length, 7)
+  assert.equal(catalog.missions.length, 12)
+  for (const id of ['CASS', 'ROSE', 'BEPI', 'JUICE', 'SOLO'])
+    assert.ok(catalog.missions.find((m) => m.id === id)?.rows.length > 500)
   const vgr1 = catalog.missions.find((m) => m.id === 'VGR1')
   const psp = catalog.missions.find((m) => m.id === 'PSP')
   assert.ok(vgr1 && psp)

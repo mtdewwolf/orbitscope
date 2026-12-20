@@ -23,9 +23,9 @@ import { displayPosition } from '../src/orbits.ts'
 import { webb, webbState } from '../src/solar/webb.ts'
 import { groupLaunchPins } from '../src/launches/data.ts'
 
-test('all 16 data layers can be enabled at once, cleared, and sanitized', () => {
-  assert.equal(layerCatalog.length, 16)
-  assert.equal(activeLayerCount(allDataLayers), 16)
+test('all 29 data layers can be enabled at once, cleared, and sanitized', () => {
+  assert.equal(layerCatalog.length, 29)
+  assert.equal(activeLayerCount(allDataLayers), layerCatalog.length)
   assert.equal(allLayersEnabled(allDataLayers), true)
   assert.equal(hasAnyEarthLayer(allDataLayers), true)
   assert.equal(hasAnySolarLayer(allDataLayers), true)
@@ -41,7 +41,7 @@ test('all 16 data layers can be enabled at once, cleared, and sanitized', () => 
   assert.equal(partial.fragments, true)
   assert.equal(partial.deepspace, true)
   assert.equal(partial.galaxies, true)
-  assert.equal(activeLayerCount(partial), 14)
+  assert.equal(activeLayerCount(partial), layerCatalog.length-2)
 })
 
 test('earth and solar objects map cleanly to their data layers', () => {

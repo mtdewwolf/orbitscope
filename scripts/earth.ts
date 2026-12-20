@@ -5,7 +5,11 @@ type Classification = Pick<Entry, 'OBJECT_TYPE' | 'LAUNCH_DATE'>
 
 export function classifications(csv: string) {
   const types = new Map<number, Classification>()
-  const rows: Record<string, string>[] = parse(csv, { columns: true, skip_empty_lines: true, bom: true })
+  const rows: Record<string, string>[] = parse(csv, {
+    columns: true,
+    skip_empty_lines: true,
+    bom: true,
+  })
   for (const { NORAD_CAT_ID, OBJECT_TYPE, ORBIT_CENTER, DECAY_DATE, LAUNCH_DATE } of rows) {
     if (ORBIT_CENTER === 'EA' && !DECAY_DATE && (OBJECT_TYPE === 'DEB' || OBJECT_TYPE === 'R/B')) {
       types.set(+NORAD_CAT_ID, { OBJECT_TYPE, LAUNCH_DATE })
@@ -34,8 +38,16 @@ async function download(url: string) {
     headers: { 'User-Agent': 'OrbitScope/1.0', 'Accept-Encoding': 'gzip, br' },
     signal: AbortSignal.timeout(18000),
   })
-  if (res.status !== 200)
-    throw new SourceResponseError('CelesTrak returned HTTP ' + res.status + ' for ' + url)
+  if (res.status !== 200) {
+    const reason = (await res.text().catch(() => ''))
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 1200)
+    throw new SourceResponseError(
+      'CelesTrak returned HTTP ' + res.status + ' for ' + url + ' ' + reason,
+    )
+  }
   return res.text()
 }
 export function parseElements(csv: string) {

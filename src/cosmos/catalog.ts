@@ -6,6 +6,7 @@ export type Exoplanet = {
   id: string
   name: string
   type:
+    | 'Catalog planet'
     | 'Rocky'
     | 'Super-Earth'
     | 'Sub-Neptune'
@@ -20,7 +21,7 @@ export type Exoplanet = {
   massEarth?: number
   eccentricity: number
   inclinationDeg: number
-  eqTempK: number
+  eqTempK?: number
   habitableZone?: boolean
   color: string
   discovered: number
@@ -31,6 +32,8 @@ export type CosmicObject = {
   id: string
   name: string
   designation?: string
+  archive?: import("../universe/fields").FieldKey
+  directionOnly?: boolean
   kind: CosmicKind
   subtype: string
   raDeg: number // Right ascension J2000 (degrees 0..360)
@@ -76,7 +79,8 @@ export function raDecToDirection(raDeg: number, decDeg: number): Vec3 {
  * Logarithmic cosmic distance mapping so objects from 4 ly (Alpha Centauri) to
  * 32 billion ly (GN-z11) stay legible and separated in 3D space.
  */
-export function cosmicWorldPosition(obj: Pick<CosmicObject, 'raDeg' | 'decDeg' | 'distanceLy'>): Vec3 {
+export function cosmicWorldPosition(obj: Pick<CosmicObject, 'raDeg' | 'decDeg' | 'distanceLy' | 'directionOnly'>): Vec3 {
+  if (obj.directionOnly) return raDecToDirection(obj.raDeg,obj.decDeg).map(n=>n*52) as Vec3
   if (obj.distanceLy <= 0) return [0, 0, 0]
   const dir = raDecToDirection(obj.raDeg, obj.decDeg)
   // Smooth log10 curve: 4 ly -> ~3.6, 1,000 ly -> ~13.5, 26k ly -> ~19.8, 2.5M ly -> ~28.5, 10B ly -> ~44.5

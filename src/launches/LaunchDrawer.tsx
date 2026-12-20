@@ -222,7 +222,7 @@ export function LaunchSelectedCard({
                 ? 'Elapsed since liftoff'
                 : o.statusId === 5
                   ? 'Countdown paused'
-                  : 'Launch countdown'}
+                  : 'Real-time countdown'}
           </small>
           <MissionStatus mission={o} offline={offline} />
         </div>

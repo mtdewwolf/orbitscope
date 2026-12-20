@@ -22,6 +22,19 @@ export type DataLayerId =
   | 'nebulae'
   | 'blackholes'
   | 'galaxies'
+  | 'stars'
+  | 'worlds'
+  | 'ngc'
+  | 'pulsars'
+  | 'frbs'
+  | 'notices'
+  | 'landings'
+  | 'orbiters'
+  | 'rovers'
+  | 'solarStorms'
+  | 'belts'
+  | 'groundLinks'
+  | 'showers'
 
 export type DataLayers = Record<DataLayerId, boolean>
 
@@ -31,8 +44,10 @@ export type DisplayLayers = {
   clouds: boolean
   lights: boolean
   graticule: boolean
+  aurora: boolean
   hdTiles: boolean
   realScale: boolean
+  lightTime: boolean
 }
 
 export type LayerMeta = {
@@ -156,6 +171,85 @@ export const layerCatalog: readonly LayerMeta[] = [
     color: '#c7b8ff',
     summary: 'Milky Way, Andromeda, Whirlpool, Sombrero, Cartwheel, GN-z11',
   },
+  { id: 'stars', label: 'Stellar catalog', group: 'cosmos', color: '#a7ccff', summary: 'HYG stars' },
+  {
+    id: 'worlds',
+    label: 'Exoplanet hosts',
+    group: 'cosmos',
+    color: '#3debb9',
+    summary: 'NASA Exoplanet Archive',
+  },
+  {
+    id: 'ngc',
+    label: 'NGC & IC',
+    group: 'cosmos',
+    color: '#f3bd77',
+    summary: 'Clusters, galaxies & supernova remnants',
+  },
+  {
+    id: 'pulsars',
+    label: 'Pulsars',
+    group: 'cosmos',
+    color: '#f28bff',
+    summary: 'ATNF pulsars & magnetars',
+  },
+  {
+    id: 'notices',
+    label: 'Transient reports',
+    group: 'cosmos',
+    color: '#ff6ed1',
+    summary: 'GCN candidate sky locations',
+  },
+  { id: 'frbs', label: 'Radio bursts', group: 'cosmos', color: '#ff818e', summary: 'CHIME detections' },
+  {
+    id: 'landings',
+    label: 'Landing sites',
+    group: 'solar',
+    color: '#dcc790',
+    summary: 'Lunar and Martian missions',
+  },
+  {
+    id: 'orbiters',
+    label: 'Moon & Mars spacecraft',
+    group: 'solar',
+    color: '#ffb52f',
+    summary: 'LRO, MRO and Artemis I replay',
+  },
+  {
+    id: 'rovers',
+    label: 'Rover routes',
+    group: 'solar',
+    color: '#ff9763',
+    summary: 'Perseverance & Curiosity',
+  },
+  {
+    id: 'solarStorms',
+    label: 'Solar eruptions',
+    group: 'solar',
+    color: '#ff985c',
+    summary: 'Flares & modeled CME fronts',
+  },
+  {
+    id: 'belts',
+    label: 'Radiation belts',
+    group: 'earth',
+    color: '#aa91ff',
+    summary: 'Schematic Van Allen belts',
+  },
+  {
+    id: 'groundLinks',
+    label: 'Radio links',
+    group: 'earth',
+    color: '#6ce9ae',
+    summary: 'DSN antennas & tracked signals',
+  },
+  {
+    id: 'showers',
+    label: 'Fireballs',
+    group: 'earth',
+    color: '#ffb36d',
+    summary: 'Reported atmospheric events',
+  },
 ] as const
 
 export const earthLayerIds: readonly DataLayerId[] = layerCatalog
@@ -187,6 +281,19 @@ export const allDataLayers: DataLayers = {
   nebulae: true,
   blackholes: true,
   galaxies: true,
+  stars: true,
+  worlds: true,
+  ngc: true,
+  pulsars: true,
+  frbs: true,
+  notices: true,
+  landings: true,
+  orbiters: true,
+  rovers: true,
+  solarStorms: true,
+  belts: true,
+  groundLinks: true,
+  showers: true,
 }
 
 export const noDataLayers: DataLayers = {
@@ -206,6 +313,19 @@ export const noDataLayers: DataLayers = {
   nebulae: false,
   blackholes: false,
   galaxies: false,
+  stars: false,
+  worlds: false,
+  ngc: false,
+  pulsars: false,
+  frbs: false,
+  notices: false,
+  landings: false,
+  orbiters: false,
+  rovers: false,
+  solarStorms: false,
+  belts: false,
+  groundLinks: false,
+  showers: false,
 }
 
 export const solarOnlyLayers: DataLayers = {
@@ -217,6 +337,10 @@ export const solarOnlyLayers: DataLayers = {
   comets: true,
   jwst: true,
   deepspace: true,
+  landings: true,
+  orbiters: true,
+  rovers: true,
+  solarStorms: true,
 }
 
 export const cosmosOnlyLayers: DataLayers = {
@@ -225,6 +349,12 @@ export const cosmosOnlyLayers: DataLayers = {
   nebulae: true,
   blackholes: true,
   galaxies: true,
+  stars: true,
+  worlds: true,
+  ngc: true,
+  pulsars: true,
+  frbs: true,
+  notices: true,
 }
 
 export const earthOnlyLayers: DataLayers = {
@@ -236,6 +366,9 @@ export const earthOnlyLayers: DataLayers = {
   launches: true,
   moons: true,
   jwst: true,
+  belts: true,
+  groundLinks: true,
+  showers: true,
 }
 
 export const defaultDisplayLayers: DisplayLayers = {
@@ -244,8 +377,10 @@ export const defaultDisplayLayers: DisplayLayers = {
   clouds: true,
   lights: true,
   graticule: false,
+  aurora: false,
   hdTiles: true,
   realScale: false,
+  lightTime: false,
 }
 
 export function activeLayerCount(layers: DataLayers) {
@@ -263,23 +398,15 @@ export function hasEarthOrbitalLayer(layers: DataLayers) {
 }
 
 export function hasAnyEarthLayer(layers: DataLayers) {
-  return hasEarthOrbitalLayer(layers) || layers.launches
+  return earthLayerIds.some((id) => layers[id])
 }
 
 export function hasAnySolarLayer(layers: DataLayers) {
-  return (
-    layers.planets ||
-    layers.dwarfs ||
-    layers.moons ||
-    layers.asteroids ||
-    layers.comets ||
-    layers.jwst ||
-    layers.deepspace
-  )
+  return solarLayerIds.some((id) => layers[id])
 }
 
 export function hasAnyCosmicLayer(layers: DataLayers) {
-  return layers.systems || layers.nebulae || layers.blackholes || layers.galaxies
+  return cosmosLayerIds.some((id) => layers[id])
 }
 
 export function layerForEarthEntry(entry: Entry): 'starlink' | 'satellites' | 'fragments' | 'rockets' {

@@ -1,3 +1,6 @@
+import { pointCloud } from '../universe/pointCloud'
+import type { DataLayers } from '../layers'
+import { useNavigation } from '../universe/Navigation'
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import {
   cosmicWorldPosition,
@@ -21,6 +24,8 @@ export type CosmosCamera = { zoom: (n: number) => void; reset: () => void }
 export type CosmosViewMode = 'map' | 'system' | 'blackhole'
 
 type Props = {
+  layers: DataLayers
+  scale: import('./catalog').CosmicScale
   objects: CosmicObject[]
   active: CosmicObject
   activePlanet: Exoplanet | null
@@ -298,6 +303,7 @@ function buildCosmicParticles(objects: CosmicObject[]): Float32Array {
   }
 
   for (const obj of objects) {
+    if (obj.archive) continue
     const c = cosmicWorldPosition(obj)
     const col1 = hexToRgb(obj.color)
     const col2 = hexToRgb(obj.accent ?? obj.color)
@@ -355,7 +361,16 @@ function buildCosmicParticles(objects: CosmicObject[]): Float32Array {
         const rCol = col2[0] * (1 - mixK) + col1[0] * mixK
         const gCol = col2[1] * (1 - mixK) + col1[1] * mixK
         const bCol = col2[2] * (1 - mixK) + col1[2] * mixK
-        data.push(c[0] + rx, c[1] + ty, c[2] + rz, rCol, gCol, bCol, 0.52 + (1 - mixK) * 0.48, 62 + (1 - mixK) * 52)
+        data.push(
+          c[0] + rx,
+          c[1] + ty,
+          c[2] + rz,
+          rCol,
+          gCol,
+          bCol,
+          0.52 + (1 - mixK) * 0.48,
+          62 + (1 - mixK) * 52,
+        )
       }
     } else if (obj.kind === 'Nebula') {
       const count = 115
@@ -371,7 +386,16 @@ function buildCosmicParticles(objects: CosmicObject[]): Float32Array {
         const rCol = col1[0] * m + col2[0] * (1 - m)
         const gCol = col1[1] * m + col2[1] * (1 - m)
         const bCol = col1[2] * m + col2[2] * (1 - m)
-        data.push(c[0] + lx, c[1] + ly, c[2] + lz, rCol, gCol, bCol, 0.42 + (1 - rr / rad) * 0.45, 96 + rand() * 82)
+        data.push(
+          c[0] + lx,
+          c[1] + ly,
+          c[2] + lz,
+          rCol,
+          gCol,
+          bCol,
+          0.42 + (1 - rr / rad) * 0.45,
+          96 + rand() * 82,
+        )
       }
     }
   }
@@ -384,8 +408,10 @@ export function CosmosScene(props: Props) {
   const overlayCanvas = useRef<HTMLCanvasElement>(null)
   const objMarkers = useRef(new Map<string, HTMLButtonElement>())
   const planetMarkers = useRef(new Map<string, HTMLButtonElement>())
+  const navigation = useNavigation()
   const last = useRef(props)
   last.current = props
+  const [fieldStatus, status] = useState('')
   const [glError, setGlError] = useState('')
 
   useEffect(() => {
@@ -403,12 +429,22 @@ export function CosmosScene(props: Props) {
     let width = 1
     let height = 1
     let dpr = 1
-    let az = 0.52
-    let tilt = 0.44
-    let zoom = 1
+    const entry = navigation?.enter('cosmos')
+    let az = entry?.angle?.az ?? 0.52
+    let tilt = entry?.angle?.tilt ?? 0.44
+    let zoom = entry?.value ?? 1
     let frameId = 0
     let dirty = true
     let previous: Props | undefined
+    const fields = pointCloud(
+      gl,
+      area,
+      () => {
+        dirty = true
+      },
+      (obj) => last.current.selectObject(obj),
+      status,
+    )
     let focusTarget: Vec3 = [0, 0, 0]
 
     const starProg = makeProgram(gl, STAR_VS, STAR_FS)
@@ -468,11 +504,20 @@ export function CosmosScene(props: Props) {
     resize()
 
     function adjust(n: number) {
-      zoom = clamp(zoom * n, 0.2, 22)
+      const next = zoom * n
+      const current = last.current
+      if (
+        current.mode === 'map' &&
+        current.active.id === 'sys-sol' &&
+        navigation?.move('cosmos', next, { az, tilt })
+      )
+        return
+      zoom = clamp(next, 0.31, 15)
       dirty = true
     }
     function reset() {
       zoom = 1
+      navigation?.move('cosmos', 1)
       az = 0.52
       tilt = 0.44
       dirty = true
@@ -498,8 +543,7 @@ export function CosmosScene(props: Props) {
       } else {
         const other = [...pointers.values()].find((v) => v !== p)!
         adjust(
-          Math.hypot(x - other.x, y - other.y) /
-            Math.max(1, Math.hypot(p.x - other.x, p.y - other.y)),
+          Math.hypot(x - other.x, y - other.y) / Math.max(1, Math.hypot(p.x - other.x, p.y - other.y)),
         )
       }
       pointers.set(e.pointerId, { x, y })
@@ -539,7 +583,13 @@ export function CosmosScene(props: Props) {
       gl!.disableVertexAttribArray(locSize)
     }
 
-    function drawLine(mode: number, verts: Float32Array, count: number, vp: Float32Array, col: [number, number, number, number]) {
+    function drawLine(
+      mode: number,
+      verts: Float32Array,
+      count: number,
+      vp: Float32Array,
+      col: [number, number, number, number],
+    ) {
       if (count <= 0) return
       gl!.useProgram(lineProg.program)
       gl!.uniformMatrix4fv(lineProg.uniform('u_vp'), false, vp)
@@ -632,6 +682,8 @@ export function CosmosScene(props: Props) {
         !animateAlways &&
         previous &&
         current.objects === previous.objects &&
+        current.layers === previous.layers &&
+        current.scale === previous.scale &&
         current.active === previous.active &&
         current.activePlanet === previous.activePlanet &&
         current.mode === previous.mode &&
@@ -641,6 +693,10 @@ export function CosmosScene(props: Props) {
         return
 
       if (previous && (previous.mode !== current.mode || previous.active.id !== current.active.id)) {
+        if (current.active.id === 'sys-sol' || previous.active.id === 'sys-sol') {
+          zoom = 1
+          navigation?.move('cosmos', 1)
+        }
         if (previous.mode !== current.mode) {
           zoom = 1
           tilt = current.mode === 'blackhole' ? 0.24 : 0.44
@@ -665,7 +721,7 @@ export function CosmosScene(props: Props) {
       // Smoothly pan focusTarget in map mode toward active object
       const desiredTarget: Vec3 =
         current.mode === 'map'
-          ? current.active.distanceLy > 0
+          ? current.active.distanceLy > 0 || current.active.directionOnly
             ? cosmicWorldPosition(current.active)
             : [0, 0, 0]
           : [0, 0, 0]
@@ -687,8 +743,7 @@ export function CosmosScene(props: Props) {
         focusTarget = [0, 0, 0]
       }
 
-      const baseDist =
-        current.mode === 'blackhole' ? 16 : current.mode === 'system' ? 32 : 68
+      const baseDist = current.mode === 'blackhole' ? 16 : current.mode === 'system' ? 32 : 68
       const camDist = clamp(baseDist / zoom, 4.5, 220)
       const eye: Vec3 = [
         focusTarget[0] + camDist * Math.cos(tilt) * Math.sin(az),
@@ -731,6 +786,7 @@ export function CosmosScene(props: Props) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, height)
 
+      if (current.mode !== 'map') fields.draw(current.layers, current.scale, undefined, () => {})
       // ===================== MODE A: BLACK HOLE RELATIVISTIC CLOSE-UP =====================
       if (current.mode === 'blackhole') {
         const bh = current.active
@@ -826,18 +882,7 @@ export function CosmosScene(props: Props) {
             drawLine(gl!.LINE_STRIP, v, segs + 1, vp, [0.33, 0.91, 0.65, 0.36])
           }
           // Subtle translucent green HZ band
-          drawDisk(
-            vp,
-            [0, 0, 0],
-            rIn / 1.18,
-            0,
-            0,
-            [0.24, 0.85, 0.58],
-            [0.24, 0.85, 0.58],
-            0.14,
-            0,
-            0,
-          )
+          drawDisk(vp, [0, 0, 0], rIn / 1.18, 0, 0, [0.24, 0.85, 0.58], [0.24, 0.85, 0.58], 0.14, 0, 0)
         }
 
         // Host Star glowing 3D sphere
@@ -852,7 +897,13 @@ export function CosmosScene(props: Props) {
           const spin = nowMs * 0.008
           const bx = Math.cos(spin) * 9
           const bz = Math.sin(spin) * 9
-          drawLine(gl!.LINES, new Float32Array([-bx, -5.5, -bz, bx, 5.5, bz]), 2, vp, [0.5, 0.95, 1.0, 0.72])
+          drawLine(
+            gl!.LINES,
+            new Float32Array([-bx, -5.5, -bz, bx, 5.5, bz]),
+            2,
+            vp,
+            [0.5, 0.95, 1.0, 0.72],
+          )
         }
 
         // Star corona glow on 2D overlay
@@ -884,11 +935,17 @@ export function CosmosScene(props: Props) {
               verts[i * 3 + 2] = pt[2]
             }
             const rgb = hexToRgb(pl.color)
-            drawLine(gl!.LINE_STRIP, verts, segs + 1, vp, [rgb[0], rgb[1], rgb[2], isActive ? 0.95 : 0.45])
+            drawLine(gl!.LINE_STRIP, verts, segs + 1, vp, [
+              rgb[0],
+              rgb[1],
+              rgb[2],
+              isActive ? 0.95 : 0.45,
+            ])
           }
 
           const wp = mapOrbitPt(exoplanetPosition(pl, simTime))
-          const pRadius = clamp(0.28 + Math.log1p(pl.radiusEarth) * 0.24, 0.34, 1.05) * (isActive ? 1.25 : 1)
+          const pRadius =
+            clamp(0.28 + Math.log1p(pl.radiusEarth) * 0.24, 0.34, 1.05) * (isActive ? 1.25 : 1)
           const pRgb = hexToRgb(pl.color)
           gl!.depthMask(true)
           gl!.disable(gl!.BLEND)
@@ -941,7 +998,8 @@ export function CosmosScene(props: Props) {
 
       // Milky Way spiral galaxy particle backdrop + all visible galaxies & nebulae clouds (additive glow!)
       gl!.blendFunc(gl!.SRC_ALPHA, gl!.ONE)
-      drawPoints(mwVbo, mwCount, vp, 1.15)
+      if (current.layers.galaxies) drawPoints(mwVbo, mwCount, vp, 1.15)
+      fields.draw(current.layers, current.scale, vp, (vbo, count) => drawPoints(vbo, count, vp, 0.8))
       drawPoints(cosmicVbo, cosmicCount, vp, 1.55)
 
       // Render individual Star System & Black Hole 3D markers + relativistic mini-jets
@@ -962,12 +1020,15 @@ export function CosmosScene(props: Props) {
         if (obj.kind === 'Star system') {
           gl!.depthMask(true)
           gl!.disable(gl!.BLEND)
-          const rad = (obj.id === 'sys-sol' ? 0.62 : 0.42) * (isActive ? 1.45 : 1)
+          const rad =
+            obj.id === 'sys-sol' && isActive
+              ? 0.36 / Math.max(1, zoom * 0.42)
+              : 0.42 * (isActive ? 1.45 : 1)
           drawSphere(vp, wp, rad, rgb, wp, eye, true, false, isActive)
         } else if (obj.kind === 'Black hole') {
           gl!.depthMask(true)
           gl!.disable(gl!.BLEND)
-          const rad = (isActive ? 0.68 : 0.46)
+          const rad = isActive ? 0.68 : 0.46
           drawSphere(vp, wp, rad, [0, 0, 0], wp, eye, false, true, isActive)
           gl!.depthMask(false)
           gl!.enable(gl!.BLEND)
@@ -1015,7 +1076,9 @@ export function CosmosScene(props: Props) {
       // Sync accessible DOM markers + collision-avoided labels
       const shownIds = new Set<string>()
       const boxes: Array<{ x: number; y: number; w: number; h: number }> = []
-      const sorted = [...projected].sort((a, b) => Number(b.active) - Number(a.active) || a.depth - b.depth)
+      const sorted = [...projected].sort(
+        (a, b) => Number(b.active) - Number(a.active) || a.depth - b.depth,
+      )
       for (const item of sorted) {
         const marker = objMarkers.current.get(item.obj.id)
         if (!marker) continue
@@ -1062,6 +1125,7 @@ export function CosmosScene(props: Props) {
       gl.deleteBuffer(diskVbo)
       gl.deleteBuffer(diskIbo)
       gl.deleteBuffer(starVbo)
+      fields.dispose()
       gl.deleteBuffer(mwVbo)
       gl.deleteBuffer(cosmicVbo)
       gl.deleteBuffer(lineVbo)
@@ -1080,6 +1144,7 @@ export function CosmosScene(props: Props) {
       <div className="galaxy" />
       <canvas ref={glCanvas} className="cesium-gl" />
       <canvas ref={overlayCanvas} className="cesium-overlay" />
+      {fieldStatus && props.mode === 'map' && <div className="field-status">{fieldStatus}</div>}
       {glError && (
         <div className="loading" role="alert">
           {glError}

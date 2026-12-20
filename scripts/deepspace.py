@@ -1,4 +1,5 @@
 """Fetch real JPL Horizons trajectories for active deep-space missions and JPL CAD NEA close approaches."""
+import datetime as dt
 import gzip
 import json
 import math
@@ -102,6 +103,71 @@ MISSIONS = [
         'stop': '2030-12-31',
         'step': '5 d',
     },
+    {
+        'command': '-28',
+        'id': 'JUICE',
+        'name': 'JUICE',
+        'agency': 'ESA',
+        'target': 'Jupiter and icy moons',
+        'launched': '2023-04-14',
+        'color': '#56e0aa',
+        'status': 'Heliocentric trajectory',
+        'start': '2023-04-15',
+        'stop': '2030-01-01',
+        'step': '3 d'
+    },
+    {
+        'command': '-144',
+        'id': 'SOLO',
+        'name': 'Solar Orbiter',
+        'agency': 'ESA / NASA',
+        'target': 'Sun',
+        'launched': '2020-02-10',
+        'color': '#ffc05f',
+        'status': 'Heliocentric trajectory',
+        'start': '2020-02-11',
+        'stop': '2027-01-01',
+        'step': '3 d'
+    },
+    {
+        'command': '-121',
+        'id': 'BEPI',
+        'name': 'BepiColombo MPO',
+        'agency': 'ESA / JAXA',
+        'target': 'Mercury',
+        'launched': '2018-10-20',
+        'color': '#9ca2ff',
+        'status': 'Heliocentric trajectory',
+        'start': '2018-10-21',
+        'stop': '2026-11-01',
+        'step': '3 d'
+    },
+    {
+        'command': '-82',
+        'id': 'CASS',
+        'name': 'Cassini',
+        'agency': 'NASA / ESA / ASI',
+        'target': 'Saturn',
+        'launched': '1997-10-15',
+        'color': '#eab785',
+        'status': 'Historical mission',
+        'start': '1997-10-16',
+        'stop': '2017-09-15',
+        'step': '3 d'
+    },
+    {
+        'command': '-226',
+        'id': 'ROSE',
+        'name': 'Rosetta',
+        'agency': 'ESA',
+        'target': 'Comet 67P',
+        'launched': '2004-03-02',
+        'color': '#cda0e6',
+        'status': 'Historical mission',
+        'start': '2004-03-03',
+        'stop': '2016-09-30',
+        'step': '3 d'
+    },
 ]
 
 JD_UNIX_EPOCH = 2440587.5
@@ -204,30 +270,39 @@ def fetch_nea():
         })
     return {
         'source': 'JPL SBDB Close-Approach Data API',
-        'fetched': '2026-12-18T18:30:00Z',
+        'fetched': dt.datetime.now(dt.timezone.utc).isoformat(),
         'count': len(items),
         'items': items,
     }
 
 
+# Reuse the prior mission if the upstream service is down.
+output = Path('public/solar/deepspace.gz')
+existing = {m['id']:m for m in json.loads(gzip.decompress(output.read_bytes()))['missions']} if output.exists() else {}
 missions_out = []
 for m in MISSIONS:
     try:
-        res = fetch_mission(m)
+        res = existing[m['id']] if '--extend' in sys.argv and m['id'] in existing else fetch_mission(m)
         print(f"{m['id']} ({m['name']}): {len(res['rows'])} rows, startDay={res['startDay']}")
         missions_out.append(res)
     except Exception as e:
+        if m['id'] in existing:
+            missions_out.append(existing[m['id']])
+        else:
+            raise
         print(f"WARN {m['id']}: {e}", file=sys.stderr)
 
 payload = {
     'source': 'JPL Horizons Heliocentric Ecliptic J2000',
-    'fetched': '2026-12-18T18:30:00Z',
+    'fetched': dt.datetime.now(dt.timezone.utc).isoformat(),
     'missions': missions_out,
 }
 gz_bytes = gzip.compress(json.dumps(payload, separators=(',', ':')).encode(), mtime=0)
 Path('public/solar/deepspace.gz').write_bytes(gz_bytes)
 print(f"Wrote public/solar/deepspace.gz ({len(gz_bytes)} bytes, {len(missions_out)} missions)")
 
+if '--extend' in sys.argv:
+    sys.exit(0)
 nea = fetch_nea()
 Path('public/solar/nea.json').write_text(json.dumps(nea, separators=(',', ':')))
 print(f"Wrote public/solar/nea.json ({nea['count']} close approaches)")

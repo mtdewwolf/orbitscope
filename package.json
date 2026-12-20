@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "catalog:resume": "node --experimental-strip-types scripts/resume-catalog.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
@@ -15,8 +16,10 @@
   },
   "dependencies": {
     "@capacitor/core": "^9.2.0",
+    "@capacitor/local-notifications": "8.3.2",
     "@fontsource-variable/inter": "^5.3.1",
     "@fontsource-variable/space-grotesk": "^5.3.1",
+    "astronomy-engine": "^2.1.19",
     "cesium-rs": "^0.1.0",
     "lucide-react": "^1.90.0",
     "react": "^19.3.1",

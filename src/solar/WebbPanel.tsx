@@ -1,3 +1,5 @@
+import { useReports } from '../universe/reports'
+import { visitAt } from '../observatory/schedule'
 import { useEffect, useState } from 'react'
 import { Clock3, MoveHorizontal, Radio, Sun } from 'lucide-react'
 import { readCompressed } from '../compressed'
@@ -26,6 +28,14 @@ export function useWebbTrack(enabled: boolean) {
 }
 type Props = { track?: WebbTrack | null; time: number; imperial: boolean; details?: boolean }
 export function WebbPanel({ track, time, imperial, details }: Props) {
+  const plan = useReports('targets', true)
+  const visit = visitAt(plan.rows, time)
+  const schedule = (
+    <p className="webb-visit">
+      {plan.fallback.length ? 'Saved schedule' : 'Schedule'} ·{' '}
+      {visit ? visit.name + ' · ' + visit.info : 'No visit listed at this time'}
+    </p>
+  )
   const state = track && webbState(track, time)
   if (!state)
     return (
@@ -44,6 +54,7 @@ export function WebbPanel({ track, time, imperial, details }: Props) {
   if (details)
     return (
       <>
+        {schedule}
         <dl>
           {Object.entries({
             'Object type': 'Infrared space telescope',
@@ -84,35 +95,38 @@ export function WebbPanel({ track, time, imperial, details }: Props) {
       </>
     )
   return (
-    <div className="metrics">
-      <div className="metric">
-        <div>
-          <MoveHorizontal />
-          From Earth
+    <>
+      {schedule}
+      <div className="metrics">
+        <div className="metric">
+          <div>
+            <MoveHorizontal />
+            From Earth
+          </div>
+          <strong>{compact}</strong> <small>{unit}</small>
         </div>
-        <strong>{compact}</strong> <small>{unit}</small>
-      </div>
-      <div className="metric">
-        <div>
-          <Radio />
-          Light time
+        <div className="metric">
+          <div>
+            <Radio />
+            Light time
+          </div>
+          <strong>{state.delay.toFixed(2)}</strong> <small>s</small>
         </div>
-        <strong>{state.delay.toFixed(2)}</strong> <small>s</small>
-      </div>
-      <div className="metric">
-        <div>
-          <Sun />
-          From Sun
+        <div className="metric">
+          <div>
+            <Sun />
+            From Sun
+          </div>
+          <strong>{solar}</strong> <small>AU</small>
         </div>
-        <strong>{solar}</strong> <small>AU</small>
-      </div>
-      <div className="metric">
-        <div>
-          <Clock3 />
-          Halo period
+        <div className="metric">
+          <div>
+            <Clock3 />
+            Halo period
+          </div>
+          <strong>~{haloDays}</strong> <small>days</small>
         </div>
-        <strong>~{haloDays}</strong> <small>days</small>
       </div>
-    </div>
+    </>
   )
 }

@@ -62,6 +62,11 @@ export const deepSpaceStaticMeta: readonly {
   },
   { id: 'PSYC', name: 'Psyche', color: '#f4a261', aliases: ['psyche', '16 psyche', 'psyc'] },
   { id: 'LUCY', name: 'Lucy', color: '#80ed99', aliases: ['lucy', 'trojan'] },
+  { id: 'JUICE', name: 'JUICE', color: '#56e0aa', aliases: ['juice', 'juice'] },
+  { id: 'SOLO', name: 'Solar Orbiter', color: '#ffc05f', aliases: ['solar orbiter', 'solo'] },
+  { id: 'BEPI', name: 'BepiColombo MPO', color: '#9ca2ff', aliases: ['bepicolombo mpo', 'bepi'] },
+  { id: 'CASS', name: 'Cassini', color: '#eab785', aliases: ['cassini', 'cass'] },
+  { id: 'ROSE', name: 'Rosetta', color: '#cda0e6', aliases: ['rosetta', 'rose'] },
 ]
 
 export const deepSpaceIds = new Set(deepSpaceStaticMeta.map((m) => m.id))
@@ -70,7 +75,9 @@ export function isDeepSpaceId(id: string): boolean {
   return deepSpaceIds.has(id)
 }
 
-export function deepSpaceSolarObject(mission: Pick<DeepSpaceMission, 'id' | 'name' | 'color'>): SolarObject {
+export function deepSpaceSolarObject(
+  mission: Pick<DeepSpaceMission, 'id' | 'name' | 'color'>,
+): SolarObject {
   return {
     id: mission.id,
     name: mission.name,

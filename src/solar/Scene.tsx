@@ -1,11 +1,13 @@
+import { orbitSample, orbitGeometry, type Orbiter } from '../universe/orbiters'
+import { readCompressed } from '../compressed'
+import { useReports, solarFront } from '../universe/reports'
+import { Drive } from '../universe/Drive'
+import { drawSites, siteFor, surfaceAngles, type Site } from '../universe/surface'
+import { useNavigation } from '../universe/Navigation'
+import { centerWeight } from '../universe/navigation'
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { webbTrail, l2, type WebbTrack, type WebbState } from './webb'
-import {
-  deepSpaceState,
-  deepSpaceTrail,
-  isDeepSpaceId,
-  type DeepSpaceCatalog,
-} from './deepspace'
+import { deepSpaceState, deepSpaceTrail, isDeepSpaceId, type DeepSpaceCatalog } from './deepspace'
 import { days, elements, state, trajectory, type SolarObject, type Point3 } from './dynamics'
 import { textureName } from './paint'
 import type { Catalog } from './catalog'
@@ -23,7 +25,7 @@ import {
   type Vec3,
 } from './webgl'
 
-export const solarLayers = { paths: true, labels: true, belt: true, linear: false }
+export const solarLayers = { paths: true, labels: true, belt: true, linear: false, lightTime: false }
 export type SolarLayers = typeof solarLayers
 export type SolarCamera = { zoom: (n: number) => void; reset: () => void }
 type Props = {
@@ -38,9 +40,9 @@ type Props = {
   time: number
   layers: SolarLayers
   select: (obj: SolarObject) => void
-  onEnterEarth?: () => void
-  onEnterCosmos?: () => void
   camera: RefObject<SolarCamera | null>
+  seek: (time: number) => void
+  landing?: Site
   focus: boolean
 }
 
@@ -286,9 +288,61 @@ export function SolarScene(props: Props) {
   const last = useRef(props)
   last.current = props
   const [glError, setGlError] = useState('')
-  const [earthZoomPrompt, setEarthZoomPrompt] = useState(false)
-  const [cosmosZoomPrompt, setCosmosZoomPrompt] = useState(false)
-
+  const navigation = useNavigation()
+  const events = useReports('sun', !!props.dataLayers?.solarStorms)
+  const reports = useRef(events)
+  reports.current = events
+  const [landmarks, setLandmarks] = useState<Site[]>([])
+  const [picked, pick] = useState<Site>()
+  const [surface, setSurface] = useState(false)
+  const focusSite = useRef<(site?: Site) => void>(() => {})
+  const sites = useRef<Site[]>([])
+  const chosen = useRef<Site | undefined>(undefined)
+  const world = props.active.name
+  const [orbiters, setOrbiters] = useState<Orbiter[]>([])
+  const [craft, setCraft] = useState<string>()
+  const selectedTrack = props.dataLayers?.orbiters
+    ? orbiters.find((x) => x.key === craft && x.world === world)
+    : undefined
+  const selectedSample = selectedTrack && orbitSample(selectedTrack, props.time)
+  const trackRef = useRef<Orbiter | undefined>(undefined)
+  trackRef.current = selectedTrack
+  const terrain = world === 'Moon' || world === 'Mars'
+  useEffect(() => {
+    if (terrain && props.dataLayers?.orbiters && !orbiters.length)
+      readCompressed('/solar/orbiters.gz')
+        .then(JSON.parse)
+        .then(setOrbiters)
+        .catch(() => setOrbiters([]))
+    setCraft(undefined)
+  }, [world, props.dataLayers?.orbiters])
+  useEffect(() => {
+    if (picked && !(picked.path ? props.dataLayers?.rovers : props.dataLayers?.landings)) pick(undefined)
+  }, [picked, props.dataLayers])
+  useEffect(() => {
+    let live = true
+    setLandmarks([])
+    if (!terrain) return
+    import('../observatory/feeds').then(async ({ table }) => {
+      const data = await Promise.allSettled(
+        [
+          ...(props.dataLayers?.landings ? ['landers'] : []),
+          ...(world === 'Mars' && props.dataLayers?.rovers ? ['rover', 'rover2'] : []),
+        ].map(table),
+      )
+      const filtered = data
+        .flatMap((x) => (x.status === 'fulfilled' ? x.value : []))
+        .filter((r) => r.kind === world || r.kind === 'Mars traverse')
+        .map(siteFor)
+        .filter((v): v is Site => !!v)
+      if (live) setLandmarks(filtered)
+    })
+    return () => {
+      live = false
+    }
+  }, [world, props.dataLayers?.landings, props.dataLayers?.rovers])
+  sites.current = landmarks
+  chosen.current = picked
   useEffect(() => {
     const area = host.current!
     const canvas = glCanvas.current!
@@ -305,23 +359,23 @@ export function SolarScene(props: Props) {
     let width = 1
     let height = 1
     let dpr = 1
-    let az = -0.35
-    let tilt = 0.62
-    let zoom = 1
+    const entry = navigation?.enter('solar')
+    let az = entry?.angle?.az ?? -0.35
+    let tilt = entry?.angle?.tilt ?? 0.62
+    let zoom = entry?.value ?? 1
     let frameId = 0
     let dirty = true
+    let lastEvents = reports.current
     let previous: Props | undefined
     let particles: Point3[] = []
     let sampleTime = -Infinity
-    let lastEarthPrompt = false
-    let lastCosmosPrompt = false
 
     const starProg = createProgram(gl, STAR_VS, STAR_FS)
     const sphereProg = createProgram(gl, SPHERE_VS, SPHERE_FS)
     const ringProg = createProgram(gl, RING_VS, RING_FS)
     const lineProg = createProgram(gl, LINE_VS, LINE_FS)
 
-    const sphere = buildSphereMesh(24, 36)
+    const sphere = buildSphereMesh(48, 80)
     const sphereVbo = gl.createBuffer()!
     gl.bindBuffer(gl.ARRAY_BUFFER, sphereVbo)
     gl.bufferData(gl.ARRAY_BUFFER, sphere.vertices, gl.STATIC_DRAW)
@@ -360,6 +414,32 @@ export function SolarScene(props: Props) {
       new Uint8Array([255, 255, 255, 255]),
     )
     const textures = new Map<string, WebGLTexture>()
+    let detailed: string | undefined
+    let hd: WebGLTexture | undefined
+    async function detail(name: string) {
+      detailed = name
+      const width = Math.min(gl!.getParameter(gl!.MAX_TEXTURE_SIZE), 4096)
+      try {
+        const response = await fetch('/solar/' + name + '8.jpg')
+        if (!response.ok) return
+        const bitmap = await createImageBitmap(await response.blob(), {
+          resizeWidth: width,
+          resizeHeight: width / 2,
+          resizeQuality: 'high',
+        })
+        if (!disposed && detailed === name) {
+          hd = gl!.createTexture()!
+          gl!.bindTexture(gl!.TEXTURE_2D, hd)
+          gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGB, gl!.RGB, gl!.UNSIGNED_BYTE, bitmap)
+          gl!.generateMipmap(gl!.TEXTURE_2D)
+          gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR_MIPMAP_LINEAR)
+          dirty = true
+        }
+        bitmap.close()
+      } catch {
+        /* The overview texture remains usable offline. */
+      }
+    }
     for (const name of PLANET_TEXTURES) {
       const img = new Image()
       img.decoding = 'async'
@@ -393,12 +473,39 @@ export function SolarScene(props: Props) {
     observer.observe(area)
     resize()
 
+    let hits: ReturnType<typeof drawSites> = []
+    let tap: { x: number; y: number } | undefined
+    let lastSurface = false
+    let priorTrack: Orbiter | undefined
+    let priorSite: Site | undefined
+    focusSite.current = (site) => {
+      if (site) {
+        const view = surfaceAngles(site)
+        az = view.az
+        tilt = view.tilt
+      }
+      zoom = site?.path ? 37 : 28
+      pick(site)
+      dirty = true
+    }
     function adjust(n: number) {
-      zoom = clamp(zoom * n, 0.06, 65)
+      const current = last.current
+      const next = zoom * n
+      if (current.active.kind === 'Moon' || current.webbFrame) {
+        if (next < 0.38) {
+          const parent = current.catalog.map.get(current.active.parent ?? 'Earth')
+          if (parent) current.select(parent)
+          return
+        }
+      } else if (current.active.name === 'Earth' || next < 1) {
+        if (navigation?.move('solar', next, { az, tilt })) return
+      }
+      zoom = clamp(next, 0.06, 84)
       dirty = true
     }
     function reset() {
       zoom = 1
+      navigation?.move('solar', 1)
       az = -0.35
       tilt = 0.62
       dirty = true
@@ -407,7 +514,8 @@ export function SolarScene(props: Props) {
 
     const pointers = new Map<number, { x: number; y: number }>()
     function start(e: PointerEvent) {
-      if ((e.target as HTMLElement).closest('button')) return
+      if ((e.target as HTMLElement).closest('button,select,.surface-tools')) return
+      tap = pointers.size ? undefined : { x: e.clientX, y: e.clientY }
       area.setPointerCapture(e.pointerId)
       area.classList.add('dragging')
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -424,13 +532,20 @@ export function SolarScene(props: Props) {
       } else {
         const other = [...pointers.values()].find((v) => v !== p)!
         adjust(
-          Math.hypot(x - other.x, y - other.y) /
-            Math.max(1, Math.hypot(p.x - other.x, p.y - other.y)),
+          Math.hypot(x - other.x, y - other.y) / Math.max(1, Math.hypot(p.x - other.x, p.y - other.y)),
         )
       }
       pointers.set(e.pointerId, { x, y })
     }
     function end(e: PointerEvent) {
+      if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 5) {
+        const box = area.getBoundingClientRect()
+        const hit = hits.find(
+          (h) => Math.hypot(e.clientX - box.left - h.x, e.clientY - box.top - h.y) < 10,
+        )
+        if (hit) focusSite.current(hit.site)
+      }
+      tap = undefined
       pointers.delete(e.pointerId)
       if (!pointers.size) area.classList.remove('dragging')
     }
@@ -480,7 +595,7 @@ export function SolarScene(props: Props) {
       selected: boolean,
       spin: number,
     ) {
-      const tex = texKey ? textures.get(texKey) : undefined
+      const tex = texKey ? (texKey === detailed && hd ? hd : textures.get(texKey)) : undefined
       gl!.useProgram(sphereProg.program)
       gl!.uniformMatrix4fv(sphereProg.uniform('u_vp'), false, vp)
       gl!.uniform3f(sphereProg.uniform('u_center'), center[0], center[1], center[2])
@@ -547,14 +662,17 @@ export function SolarScene(props: Props) {
       const now = last.current
       if (
         !dirty &&
+        priorTrack === trackRef.current &&
         now.objects === previous?.objects &&
         now.time === previous.time &&
         now.webbTrack === previous.webbTrack &&
+        lastEvents === reports.current &&
         now.deepSpace === previous.deepSpace &&
         now.webbFrame === previous.webbFrame &&
         now.dataLayers === previous.dataLayers &&
         now.layers === previous.layers &&
         now.active === previous.active &&
+        now.landing === previous.landing &&
         now.focus === previous.focus
       )
         return
@@ -569,9 +687,36 @@ export function SolarScene(props: Props) {
           previous.layers.linear !== layers.linear)
       ) {
         zoom = 1
+        navigation?.move('solar', 1)
       }
+      if (now.active !== previous?.active) pick(undefined)
+      if (now.landing && now.landing !== priorSite) focusSite.current(now.landing)
+      priorSite = now.landing
+      if (trackRef.current && trackRef.current !== priorTrack) {
+        const position = orbitSample(trackRef.current, time)
+        if (position) {
+          az = (position.lon * Math.PI) / 180 - Math.PI / 2
+          tilt = (position.lat * Math.PI) / 180
+        }
+        zoom = trackRef.current.key === 'Orion' ? 13 : 20
+        pick(undefined)
+      }
+      priorTrack = trackRef.current
       previous = now
       dirty = false
+      const globe = active.name === 'Moon' || active.name === 'Mars'
+      const near = globe && zoom >= 12
+      if (detailed && (!globe || detailed !== active.name.toLowerCase())) {
+        if (hd) gl!.deleteTexture(hd)
+        hd = undefined
+        detailed = undefined
+      }
+      if (globe && zoom > 4 && !detailed) detail(active.name.toLowerCase())
+      if (near !== lastSurface) {
+        lastSurface = near
+        setSurface(near)
+      }
+      hits = []
 
       const t = days(time)
       const mobile = width <= 760
@@ -591,8 +736,10 @@ export function SolarScene(props: Props) {
         if (obj.kind === 'Spacecraft') {
           if (isDeepSpaceId(obj.id)) {
             const mission = deepSpace?.missions.find((m) => m.id === obj.id)
-            const st = mission ? deepSpaceState(mission, time, earthHelio) : null
-            return { obj, p: st?.point ?? { x: 0, y: 0, z: 0 }, el: null, hidden: !st }
+            let st = mission ? deepSpaceState(mission, time, earthHelio) : null
+            if (mission && st && layers.lightTime)
+              st = deepSpaceState(mission, time - st.lightTimeSec * 1000, earthHelio)
+            return { obj, p: st?.point ?? { x: 0, y: 0, z: 0 }, el: null, hidden: !st?.inRange }
           }
           if (webb) return { obj, p: webbPosition?.point ?? l2, el: null, hidden: !webbPosition }
           const er = Math.max(0.001, norm(earthHelio))
@@ -613,8 +760,16 @@ export function SolarScene(props: Props) {
             el: null,
           }
         }
-        const el = elements(obj, t)
-        return { obj, el, p: state(el).point }
+        let el = elements(obj, t),
+          p = state(el).point
+        if (layers.lightTime && !local && obj.name !== 'Earth') {
+          for (let i = 0; i < 2; i++) {
+            const au = Math.hypot(p.x - earthHelio.x, p.y - earthHelio.y, p.z - earthHelio.z)
+            el = elements(obj, t - (au * 499.004784) / 86400)
+            p = state(el).point
+          }
+        }
+        return { obj, el, p }
       })
 
       const target = states.find((s) => s.obj.id === active.id) ?? states[0]
@@ -630,28 +785,17 @@ export function SolarScene(props: Props) {
 
       const toWorld = (p: Point3): Vec3 => mapSolarWorld(p, reference, layers.linear, webb, worldScale)
 
+      // Ease toward the selected world as its apparent radius grows.
+      const weight = focus ? Math.min(1, zoom * 2) : centerWeight(zoom)
       const focusCenter: Vec3 =
-        focus && (!webb || webbPosition)
-          ? toWorld(target.p)
-          : webb
-            ? toWorld({ x: 920000, y: 0, z: 0 })
-            : [0, 0, 0]
-
-      // Show seamless Earth transition pill when zoomed deep into Earth, or Cosmos when zoomed far out
-      const showEarthPrompt = !local && active.name === 'Earth' && zoom >= 4.2 && Boolean(now.onEnterEarth)
-      if (showEarthPrompt !== lastEarthPrompt) {
-        lastEarthPrompt = showEarthPrompt
-        setEarthZoomPrompt(showEarthPrompt)
-      }
-      const showCosmosPrompt = !local && zoom <= 0.34 && Boolean(now.onEnterCosmos)
-      if (showCosmosPrompt !== lastCosmosPrompt) {
-        lastCosmosPrompt = showCosmosPrompt
-        setCosmosZoomPrompt(showCosmosPrompt)
-      }
-
-      // Perspective camera orbiting focusCenter
-      const baseDist = focus ? 19 : 56
-      const camDist = clamp(baseDist / zoom, 2.2, 420)
+        webb && (!focus || !webbPosition)
+          ? toWorld({ x: 920000, y: 0, z: 0 })
+          : (toWorld(target.p).map((v) => v * weight) as Vec3)
+      const approach = active.name === 'Earth' ? Math.min(1, Math.max(0, (zoom - 1) / 7)) : 0
+      const baseDist = focus ? 19 + 37 * approach : 56
+      const camDist = globe
+        ? Math.max(0.672, (focus ? 19 + 37 * Math.min(1, zoom / 12) : 56) / zoom)
+        : clamp(baseDist / zoom, 2.2, 420)
       const viewAz = webb ? az + 0.53 : az
       const eye: Vec3 = [
         focusCenter[0] + camDist * Math.cos(tilt) * Math.sin(viewAz),
@@ -661,7 +805,11 @@ export function SolarScene(props: Props) {
       const aspect = width / height
       const fovY = (aspect >= 1 ? 45 : 58) * (Math.PI / 180)
       const view = lookAtMat4(eye, focusCenter, [0, 1, 0])
-      const proj = applyNdcShift(perspectiveMat4(fovY, aspect, 0.25, 1800), shiftX, shiftY)
+      const proj = applyNdcShift(
+        perspectiveMat4(fovY, aspect, near ? 0.012 : 0.25, 1800),
+        shiftX,
+        shiftY,
+      )
       const vp = multiplyMat4(proj, view)
 
       // 1. WebGL Clear & Starfield
@@ -696,7 +844,7 @@ export function SolarScene(props: Props) {
       gl!.depthMask(false)
 
       // 2. Asteroid belt GPU point cloud
-      if (layers.belt && dl.asteroids && !local) {
+      if (!near && layers.belt && dl.asteroids && !local) {
         if (Math.abs(sampleTime - t) > 0.25) {
           particles = catalog.belt.map((b) => state(elements(b, t)).point)
           sampleTime = t
@@ -708,11 +856,19 @@ export function SolarScene(props: Props) {
           beltVerts[j * 3 + 1] = wp[1]
           beltVerts[j * 3 + 2] = wp[2]
         }
-        drawLineData(gl!.POINTS, beltVerts, particles.length, vp, [0.88, 0.84, 0.76, 0.56], 2.0 * dpr, true)
+        drawLineData(
+          gl!.POINTS,
+          beltVerts,
+          particles.length,
+          vp,
+          [0.88, 0.84, 0.76, 0.56],
+          2.0 * dpr,
+          true,
+        )
       }
 
       // 3. GPU 3D Orbit Polylines & Deep Space / JWST Trajectories
-      if (layers.paths) {
+      if (layers.paths && !near) {
         if (webb) {
           const l2W = toWorld(l2)
           drawLineData(
@@ -734,7 +890,8 @@ export function SolarScene(props: Props) {
             drawLineData(gl!.LINE_STRIP, verts, path.length, vp, hexToRgba(active.color, 0.94))
           }
         } else {
-          for (const { obj, el } of states) {
+          for (const { obj, el, hidden } of states) {
+            if (hidden) continue
             const current = obj.id === active.id
             if (el) {
               const e = local ? extent * 2 : Math.max(100, extent * 2)
@@ -815,7 +972,7 @@ export function SolarScene(props: Props) {
 
       for (const s of states) {
         const { obj, p } = s
-        if (s.hidden) continue
+        if (s.hidden || (near && s.obj !== active)) continue
         const current = obj.id === active.id
         const wp = toWorld(p)
         const baseR = webb
@@ -830,13 +987,18 @@ export function SolarScene(props: Props) {
               ? 0.34
               : (sizes[obj.name] ?? (obj.kind === 'Comet' ? 0.24 : 0.28))
         const worldR =
-          baseR * bodyRadiusScale * (focus && current ? (obj.kind === 'Comet' ? 1.35 : 1.55) : 1)
+          current && globe
+            ? baseR * bodyRadiusScale * (1 - Math.min(1, zoom / 10)) + 0.62 * Math.min(1, zoom / 10)
+            : current && obj.name === 'Earth'
+              ? baseR * (bodyRadiusScale * (1 - approach) + 0.8 * approach)
+              : baseR * bodyRadiusScale * (focus && current ? (obj.kind === 'Comet' ? 1.35 : 1.55) : 1)
 
         const isSun = obj.kind === 'Star'
         const isSpacecraft = obj.kind === 'Spacecraft'
-        const texKey = !isSpacecraft && (PLANET_TEXTURES as readonly string[]).includes(textureName(obj))
-          ? textureName(obj)
-          : null
+        const texKey =
+          !isSpacecraft && (PLANET_TEXTURES as readonly string[]).includes(textureName(obj))
+            ? textureName(obj)
+            : null
         const tintRgba = hexToRgba(obj.color, 1)
         const atmo =
           obj.name === 'Earth' ||
@@ -855,21 +1017,19 @@ export function SolarScene(props: Props) {
             worldR,
             texKey,
             [tintRgba[0], tintRgba[1], tintRgba[2]],
-            sunWorld,
+            near && current ? eye : sunWorld,
             eye,
             isSun,
             atmo,
             current,
-            (time / 86400000) * (isSun ? 0.18 : 0.45),
+            current && globe ? 0 : (time / 86400000) * (isSun ? 0.18 : 0.45),
           )
         }
 
         // Major planetary moons in 3D when Moons layer is enabled
         if (!local && dl.moons && majorMoonNames[obj.name]) {
           const names = majorMoonNames[obj.name]
-          const moons = catalog.moons.filter(
-            (m) => m.parent === obj.name && names.includes(m.name),
-          )
+          const moons = catalog.moons.filter((m) => m.parent === obj.name && names.includes(m.name))
           moons.forEach((m, idx) => {
             const mel = elements(m, t)
             const orbitR = worldR * (1.75 + idx * 0.65)
@@ -896,7 +1056,11 @@ export function SolarScene(props: Props) {
         const sp = projectSolarPoint(vp, wp, width, height)
         if (!sp) continue
         const distEye = Math.hypot(wp[0] - eye[0], wp[1] - eye[1], wp[2] - eye[2])
-        const screenR = clamp((worldR / Math.max(0.5, distEye)) * (height / (2 * Math.tan(fovY / 2))), 5, 68)
+        const screenR = clamp(
+          (worldR / Math.max(0.5, distEye)) * (height / (2 * Math.tan(fovY / 2))),
+          5,
+          68,
+        )
         projectedList.push({
           obj,
           current,
@@ -909,6 +1073,50 @@ export function SolarScene(props: Props) {
         })
       }
 
+      if (near && trackRef.current) {
+        const body = projectedList.find((p) => p.current)
+        const geometry = body && orbitGeometry(trackRef.current, time, body.world, body.worldR)
+        if (geometry) {
+          gl!.enable(gl!.DEPTH_TEST)
+          drawLineData(
+            gl!.LINE_STRIP,
+            geometry.path,
+            geometry.path.length / 3,
+            vp,
+            [1, 0.67, 0.17, 0.87],
+          )
+          drawLineData(gl!.POINTS, geometry.marker, 1, vp, [1, 0.9, 0.52, 1], 10 * dpr, true)
+        }
+      }
+      lastEvents = reports.current
+      if (!near && !local && dl.solarStorms) {
+        gl!.enable(gl!.BLEND)
+        gl!.blendFunc(gl!.SRC_ALPHA, gl!.ONE)
+        gl!.depthMask(false)
+        for (const r of lastEvents.rows) {
+          const front = solarFront(r, time, Math.atan2(earthHelio.y, earthHelio.x))
+          if (front)
+            drawLineData(
+              gl!.LINE_STRIP,
+              new Float32Array(front.flatMap(toWorld)),
+              front.length,
+              vp,
+              [1, 0.45, 0.11, 0.28],
+            )
+          if (r.source === 'flares' && r.at && Math.abs(time - Date.parse(r.at)) < 900000) {
+            const f = 1 - Math.abs(time - Date.parse(r.at)) / 900000
+            drawLineData(
+              gl!.POINTS,
+              new Float32Array(sunWorld),
+              1,
+              vp,
+              [1, 0.5, 0.12, 0.34],
+              (55 + 60 * f) * dpr,
+              true,
+            )
+          }
+        }
+      }
       // 5. Transparent 3D Effects: Saturn & Uranus Rings, Earth Orbital Shells, Comet Tails
       gl!.disable(gl!.CULL_FACE)
       gl!.enable(gl!.BLEND)
@@ -974,9 +1182,22 @@ export function SolarScene(props: Props) {
 
       // Sun radial corona glow
       const sunItem = projectedList.find((p) => p.obj.kind === 'Star')
-      if (sunItem && sunItem.x > -120 && sunItem.x < width + 120 && sunItem.y > -120 && sunItem.y < height + 120) {
+      if (
+        sunItem &&
+        sunItem.x > -120 &&
+        sunItem.x < width + 120 &&
+        sunItem.y > -120 &&
+        sunItem.y < height + 120
+      ) {
         const glowR = Math.max(24, sunItem.r * 3.1)
-        const grad = ctx.createRadialGradient(sunItem.x, sunItem.y, sunItem.r * 0.4, sunItem.x, sunItem.y, glowR)
+        const grad = ctx.createRadialGradient(
+          sunItem.x,
+          sunItem.y,
+          sunItem.r * 0.4,
+          sunItem.x,
+          sunItem.y,
+          glowR,
+        )
         grad.addColorStop(0, 'rgba(255, 224, 150, 0.55)')
         grad.addColorStop(0.35, 'rgba(255, 166, 64, 0.22)')
         grad.addColorStop(1, 'rgba(255, 130, 30, 0)')
@@ -1031,6 +1252,18 @@ export function SolarScene(props: Props) {
         ctx.restore()
       }
 
+      if (near) {
+        const body = projectedList.find((x) => x.current)
+        if (body) {
+          const selection = chosen.current
+          const list = selection
+            ? [selection, ...sites.current.filter((s) => s.name !== selection.name)]
+            : sites.current
+          hits = drawSites(ctx, vp, eye, body.world, body.worldR, width, height, list, selection)
+        }
+        for (const marker of markers.current.values()) marker.style.display = 'none'
+        return
+      }
       // 7. Sync Accessible DOM Markers & Collision-Avoided Labels
       const shownIds = new Set<string>()
       const boxes = projectedList.map((p) => ({
@@ -1040,6 +1273,8 @@ export function SolarScene(props: Props) {
         h: p.r * 2,
       }))
 
+      if (active.name === 'Earth')
+        boxes.push({ x: width / 2 + sidebar / 2 - 175, y: mobile ? 50 : height - 90, w: 350, h: 90 })
       for (const { obj, x, y, r } of projectedList) {
         const marker = markers.current.get(obj.id)
         if (!marker) continue
@@ -1083,14 +1318,11 @@ export function SolarScene(props: Props) {
             b + h < height &&
             !boxes.some((o) => a + w > o.x && a < o.x + o.w && b + h > o.y && b < o.y + o.h),
         )
-        if (!best && mobile && !current) {
+        if (!best && !current) {
           label.style.display = 'none'
           continue
         }
-        const [a, b] = best ?? [
-          clamp(x - w / 2, 3, width - w - 3),
-          clamp(y + gap, 0, height - h),
-        ]
+        const [a, b] = best ?? [clamp(x - w / 2, 3, width - w - 3), clamp(y + gap, 0, height - h)]
         label.style.transform = `translate(${a - x}px,${b - y}px)`
         boxes.push({ x: a, y: b, w, h })
       }
@@ -1099,6 +1331,7 @@ export function SolarScene(props: Props) {
     draw()
     return () => {
       disposed = true
+      if (hd) gl!.deleteTexture(hd)
       cancelAnimationFrame(frameId)
       observer.disconnect()
       area.removeEventListener('pointerdown', start)
@@ -1129,23 +1362,89 @@ export function SolarScene(props: Props) {
           Sun–Earth L2 <span>Rotating frame</span>
         </div>
       )}
-      {earthZoomPrompt && props.onEnterEarth && (
-        <button
-          type="button"
-          className="panel zoom-handoff"
-          onClick={props.onEnterEarth}
-        >
-          Zoom into CesiumRS Earth ↘
-        </button>
+      {props.layers.lightTime && !props.webbFrame && props.active.kind !== 'Moon' && (
+        <span className="storm-note" style={{ bottom: 60 }}>
+          Earth light delay · planets, minor bodies & probes
+        </span>
       )}
-      {cosmosZoomPrompt && props.onEnterCosmos && (
-        <button
-          type="button"
-          className="panel zoom-handoff"
-          onClick={props.onEnterCosmos}
-        >
-          Zoom out to Galaxies &amp; Deep Cosmos ↗
-        </button>
+      {!terrain && events.rows.some((r) => solarFront(r, props.time, 0)) && (
+        <span className="storm-note">
+          CME fronts · model{events.fallback.length ? ' · saved data' : ''}
+        </span>
+      )}
+      {terrain && (
+        <div className="surface-tools panel">
+          {!surface ? (
+            <button onClick={() => focusSite.current()}>Explore {world} surface</button>
+          ) : (
+            <>
+              {props.dataLayers?.orbiters && (
+                <select
+                  aria-label={world + ' spacecraft'}
+                  value={selectedTrack?.key || ''}
+                  onChange={(e) => {
+                    const next = orbiters.find((o) => o.key === e.target.value)
+                    setCraft(next?.key)
+                    if (next && !orbitSample(next, props.time)) props.seek(next.points[0][0])
+                  }}
+                >
+                  <option value="">Spacecraft replay</option>
+                  {orbiters
+                    .filter((o) => o.world === world)
+                    .map((o) => (
+                      <option value={o.key} key={o.key}>
+                        {o.name}
+                      </option>
+                    ))}
+                </select>
+              )}
+              {selectedTrack && (
+                <>
+                  <input
+                    type="range"
+                    aria-label="Spacecraft sample"
+                    min="0"
+                    max={selectedTrack.points.length - 1}
+                    value={Math.floor(selectedSample?.index ?? 0)}
+                    onChange={(e) => props.seek(selectedTrack.points[+e.target.value][0])}
+                  />
+                  <small>
+                    JPL Horizons ·{' '}
+                    {selectedSample
+                      ? Math.round(selectedSample.range).toLocaleString() + ' km from center'
+                      : 'Outside saved range'}
+                    {selectedTrack.key === 'Orion' ? ' · compressed distance' : ''}
+                  </small>
+                </>
+              )}
+              <select
+                aria-label={world + ' landing site'}
+                value={landmarks.findIndex((x) => x.name === picked?.name && x.lon === picked?.lon)}
+                onChange={(e) => {
+                  setCraft(undefined)
+                  focusSite.current(landmarks[+e.target.value])
+                }}
+              >
+                <option value="-1">
+                  {world} · {landmarks.length} sites &amp; routes
+                </option>
+                {landmarks.map((x, i) => (
+                  <option key={i} value={i}>
+                    {x.name}
+                    {x.path ? ' · route' : ''}
+                  </option>
+                ))}
+              </select>
+              {picked?.path && <Drive key={picked.name} data={picked.path} />}
+              {picked && !picked.path && (
+                <small>
+                  {picked.lat.toFixed(3)}°, {picked.lon.toFixed(3)}° · {picked.info}
+                </small>
+              )}
+              <button onClick={() => props.camera.current?.reset()}>Back to orbit</button>
+            </>
+          )}
+        </div>
       )}
       <canvas ref={glCanvas} className="cesium-gl" />
       <canvas ref={overlayCanvas} className="cesium-overlay" />

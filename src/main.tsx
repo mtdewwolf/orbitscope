@@ -1,7 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { FlightPanel } from './universe/FlightPanel'
+import {useFlight} from './universe/useFlight'
+import {siteFor,type Site} from './universe/surface'
+import {recordKey,cosmicRecord,mappable} from './universe/fields'
+import { Navigation, ScaleRail, useScale } from './universe/Navigation'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Satellite,
+  Telescope,
   Rocket,
   Sun,
   ArrowUpFromLine,
@@ -51,7 +57,9 @@ import '@fontsource-variable/inter'
 import '@fontsource-variable/space-grotesk'
 import { webb, webbState } from './solar/webb'
 import { useWebbTrack, WebbPanel } from './solar/WebbPanel'
-import { isDeepSpaceId, useDeepSpace } from './solar/deepspace'
+import type { Datum } from './observatory/catalog'
+import { monitor, activityMonitor } from './observatory/reminders'
+import { deepSpaceSolarObject, isDeepSpaceId, useDeepSpace } from './solar/deepspace'
 import { DeepSpacePanel } from './solar/DeepSpacePanel'
 import { parseCadDate, useNeaRadar, type NeaApproach } from './solar/nea'
 import { loadSolar, type Catalog } from './solar/catalog'
@@ -104,6 +112,7 @@ import './solar.css'
 import './launches.css'
 import './history/profile.css'
 import './layers.css'
+import './universe/universe.css'
 
 type Pop = 'search' | 'layers' | 'speed' | 'more' | 'details' | 'settings' | 'help' | 'date' | null
 type EarthSelection =
@@ -163,7 +172,8 @@ function Toggle({ value, onChange, label }: { value: boolean; onChange: () => vo
 function useCatalog(path: '/catalog.gz' | '/debris.gz', enabled: boolean) {
   const [data, setData] = useState(new Map<number, Entry>())
   const [failed, setFailed] = useState(false)
-  const [paused, setPaused] = useState(false)
+  const [status, setStatus] = useState('loading')
+  const [epoch, setEpoch] = useState('')
   useEffect(() => {
     if (!enabled) return
     let active = true
@@ -172,7 +182,8 @@ function useCatalog(path: '/catalog.gz' | '/debris.gz', enabled: boolean) {
         .then((items) => {
           if (active) {
             setData(items.data)
-            setPaused(items.paused)
+            setStatus(items.state)
+            setEpoch(items.epoch)
             setFailed(false)
           }
         })
@@ -186,7 +197,7 @@ function useCatalog(path: '/catalog.gz' | '/debris.gz', enabled: boolean) {
       clearInterval(handle)
     }
   }, [path, enabled])
-  return { data, failed, paused }
+  return { data, failed, paused: status === 'paused', status, epoch }
 }
 
 function formatCompact(value: number) {
@@ -199,8 +210,14 @@ function formatCompact(value: number) {
     : 'Open'
 }
 
+const Observatory = lazy(() => import('./observatory/Observatory'))
+
 function App() {
   const initialHash = useMemo(() => parseHashPreset(location.hash), [])
+  const [observatory, setObservatory] = useState(location.hash === '#observatory')
+  const [notice, setNotice] = useState('')
+  useEffect(() => monitor(setNotice), [])
+  useEffect(() => activityMonitor(setNotice), [])
   const [frame, setFrame] = useState<Frame>(initialHash.frame)
   const [dataLayers, setDataLayers] = useState<DataLayers>(() => {
     const base = sanitizeDataLayers(saved('dataLayers', allDataLayers))
@@ -224,6 +241,7 @@ function App() {
   const [webbFrame, setWebbFrame] = useState(Boolean(initialHash.focusWebb))
 
   const [system, setSystem] = useState<Catalog | null>(null)
+  const [landing,setLanding]=useState<{body:string;site:Site}>()
   const [target, setTarget] = useState<SolarObject | null>(initialHash.focusWebb ? webb : null)
   const [solarAdded, setSolarAdded] = useState<SolarObject[]>(() => saved('solarTracked', []))
   const [solarFailed, setSolarFailed] = useState(false)
@@ -233,7 +251,7 @@ function App() {
     if (initialHash.presetKey === 'galaxies') return cosmicById.get('gal-andromeda') ?? cosmicCatalog[0]
     if (initialHash.presetKey === 'nebulae') return cosmicById.get('neb-orion') ?? cosmicCatalog[0]
     if (initialHash.presetKey === 'exoplanets') return cosmicById.get('sys-trappist1') ?? cosmicCatalog[0]
-    return cosmicById.get('sys-trappist1') ?? cosmicCatalog[0]
+    return cosmicById.get('sys-sol') ?? cosmicCatalog[0]
   })
   const [activeExoplanet, setActiveExoplanet] = useState<Exoplanet | null>(null)
   const [cosmosMode, setCosmosMode] = useState<CosmosViewMode>(() =>
@@ -270,6 +288,17 @@ function App() {
   const sunCamera = useRef<SolarCamera>(null)
   const cosmosCamera = useRef<CosmosCamera>(null)
   const controls = frame === 'cosmos' ? cosmosCamera : frame === 'solar' ? sunCamera : camera
+  const {link, gestures, scale} = useScale(frame, (next) => {
+    if (next === 'solar') {
+      setTarget(system?.map.get('Earth') ?? null)
+      setWebbFrame(false)
+    } else if (next === 'cosmos') {
+      setActiveCosmic(cosmicById.get('sys-sol')!)
+      setActiveExoplanet(null)
+      setCosmosMode('map')
+    }
+    switchFrame(next)
+  }, controls)
   const last = useRef(performance.now())
   const dialog = useRef<HTMLDialogElement>(null)
   const { time, live, playing } = player
@@ -281,14 +310,14 @@ function App() {
   }
 
   // Load catalogs cleanly based on active layers or open search
-  const needSolar = frame === 'solar' || hasAnySolarLayer(dataLayers) || panel === 'search'
+  const needSolar = observatory || frame === 'solar' || hasAnySolarLayer(dataLayers) || panel === 'search'
   const needSatellites =
-    frame === 'earth' || dataLayers.starlink || dataLayers.satellites || panel === 'search'
+    observatory || frame === 'earth' || dataLayers.starlink || dataLayers.satellites || panel === 'search'
   const needDebris =
-    frame === 'earth' || dataLayers.fragments || dataLayers.rockets || panel === 'search'
+    observatory || frame === 'earth' || dataLayers.fragments || dataLayers.rockets || panel === 'search'
   const needWebb = dataLayers.jwst || target?.id === 'JWST'
   const needDeepSpace =
-    dataLayers.deepspace || (!!target && isDeepSpaceId(target.id)) || panel === 'search'
+    observatory || dataLayers.deepspace || (!!target && isDeepSpaceId(target.id)) || panel === 'search'
 
   useEffect(() => {
     if (needSolar && !system) {
@@ -298,11 +327,11 @@ function App() {
     }
   }, [needSolar, system])
 
-  const satellites = useCatalog('/catalog.gz', needSatellites)
-  const debrisCatalog = useCatalog('/debris.gz', needDebris)
+  const satellites = useCatalog('/catalog.gz', needSatellites || panel === 'settings')
+  const debrisCatalog = useCatalog('/debris.gz', needDebris || panel === 'settings')
   const webbTrack = useWebbTrack(needWebb)
   const deepSpace = useDeepSpace(needDeepSpace)
-  const neaRadar = useNeaRadar(frame === 'solar')
+  const neaRadar = useNeaRadar(frame === 'solar' || observatory)
   const { feed: launchFeed, failed: launchFailed } = useLaunchFeed()
   const launchOffline = !!launchFeed && (!!launchFeed.offline || realNow - launchFeed.checked > 660000)
 
@@ -333,6 +362,8 @@ function App() {
   // Sync URL hash presets cleanly while preserving composable layers
   useEffect(() => {
     function onHashChange() {
+      setObservatory(location.hash === '#observatory')
+      if (location.hash === '#observatory') return
       const preset = parseHashPreset(location.hash)
       setFrame(preset.frame)
       if (preset.replace) setDataLayers({ ...preset.replace })
@@ -446,6 +477,7 @@ function App() {
       if (!(e.target as Element).closest('[data-pop], dialog')) setPanel(null)
     }
     function key(e: KeyboardEvent) {
+      if (observatory) return
       if (e.key === 'Escape') {
         setPanel(null)
         setMobileList(false)
@@ -601,6 +633,7 @@ function App() {
       ? launchFeed?.missions.find((m) => m.id === earthSelection.id)
       : undefined
 
+  const {flight,load:setImported,connection}=useFlight(frame==='earth'&&dataLayers.launches?activeLaunch:undefined)
   const activeEarthSolar = earthSelection.type === 'solar' ? earthSelection.obj : undefined
   const activeEarthData = activeEarthOrbit && telemetry(activeEarthOrbit, time)
 
@@ -608,6 +641,7 @@ function App() {
 
   const layerCounts: LayerCounts = useMemo(
     () => ({
+      stars:'119.6k',worlds:'6,488',ngc:'12,271',pulsars:'4,503',frbs:'536',notices:'720',
       starlink: satFieldData.starlinkCount
         ? satFieldData.starlinkCount.toLocaleString('en-US')
         : '11.2K',
@@ -634,7 +668,7 @@ function App() {
         : '1.6M',
       comets: system ? system.comets.length.toLocaleString('en-US') : '4,095',
       jwst: '1',
-      deepspace: deepSpace ? String(deepSpace.missions.length) : '7',
+      deepspace: deepSpace ? String(deepSpace.missions.length) : '12',
       systems: String(cosmicCatalog.filter((c) => c.kind === 'Star system').length),
       nebulae: String(cosmicCatalog.filter((c) => c.kind === 'Nebula').length),
       blackholes: String(cosmicCatalog.filter((c) => c.kind === 'Black hole').length),
@@ -743,6 +777,11 @@ function App() {
   }
 
   function selectSolarObject(obj: SolarObject, stayInEarth = false) {
+    const mission=deepSpace?.missions.find(m=>m.id===obj.id)
+    if(mission){
+      const start=mission.startDay*86400000,end=start+mission.rows.at(-1)![0]*86400000
+      if(time<start||time>end)update({time:start,playing:false,live:false,speed:1})
+    }
     const layerId = layerForSolarObject(obj)
     if (layerId && !dataLayers[layerId]) setDataLayers((prev) => ({ ...prev, [layerId]: true }))
     setPanel(null)
@@ -754,6 +793,7 @@ function App() {
       return
     }
     setFrame('solar')
+    setLanding(undefined)
     setTarget(obj)
     setWebbFrame(obj.id === 'JWST')
   }
@@ -774,13 +814,13 @@ function App() {
 
   function selectCosmicObject(obj: CosmicObject, planet?: Exoplanet) {
     const layerId =
-      obj.kind === 'Star system'
+      obj.archive ?? (obj.kind === 'Star system'
         ? 'systems'
         : obj.kind === 'Nebula'
           ? 'nebulae'
           : obj.kind === 'Black hole'
             ? 'blackholes'
-            : 'galaxies'
+            : 'galaxies')
     if (!dataLayers[layerId]) setDataLayers((prev) => ({ ...prev, [layerId]: true }))
     setFrame('cosmos')
     setActiveCosmic(obj)
@@ -797,6 +837,71 @@ function App() {
     if (location.hash !== '#cosmos') history.replaceState(null, '', '#cosmos')
   }
 
+  function closeObservatory() {
+    setObservatory(false)
+    if (location.hash === '#observatory') history.replaceState(null, '', '#' + frame)
+  }
+
+  function openRecord(row: Datum, at?: number) {
+    closeObservatory()
+    if (at != null) update({ time: at, speed: 1, playing: false, live: false })
+    const [kind, id, planet] = row.target?.split(':') ?? []
+    if((row.source==='landers'||row.kind==='Mars traverse')&&system){
+      const body=row.kind==='Mars traverse'?'Mars':row.kind
+      const site=siteFor(row)
+      const object=system.all.find(x=>x.name===body)
+      if(object&&site){
+        switchFrame('solar')
+        selectSolarObject(object)
+        setLanding({body,site})
+        setDataLayers(prev=>({...prev,landings:true,rovers:prev.rovers||!!site.path}))
+        return
+      }
+    }
+    const field=recordKey(row)
+    if(field&&mappable(row)){
+      setDataLayers(prev=>({...prev,[field]:true}))
+      selectCosmicObject(cosmicRecord(row,row.source==='worlds'?row.siblings:undefined))
+    } else if ((row.kind==='Solar flare'||row.kind==='CME')&&system&&row.at) {
+      switchFrame('solar')
+      selectSolarObject(system.all.find(o=>o.kind==='Star')!)
+      setDataLayers(prev=>({...prev,solarStorms:true}))
+      update({time:at??(Date.parse(row.at)+(row.kind==='CME'?21600000:0)),speed:1,playing:false,live:false})
+    } else if (row.kind === 'OVATION') {
+      switchFrame('earth')
+      setDisplayLayers(prev => ({ ...prev, aurora: true }))
+      requestAnimationFrame(() => camera.current?.focusSite(observer.lat < 0 ? -67 : 67, observer.lon, 1.35e7))
+    } else if (kind === 'sat') {
+      switchFrame('earth')
+      if(planet&&earthCatalog.has(Number(planet)))selectEarthOrbit(Number(planet))
+      if(earthCatalog.has(Number(id)))selectEarthOrbit(Number(id), true)
+      if(!earthCatalog.has(Number(id))||(planet&&!earthCatalog.has(Number(planet))))setNotice('One or more objects are missing from this catalog.')
+    } else if (kind === 'launch') {
+      switchFrame('earth', true)
+      selectLaunchById(id)
+    } else if (kind === 'cosmos') {
+      const object = cosmicById.get(id)
+      if (object) selectCosmicObject(object, object.planets?.find(x => x.id === planet))
+    } else if (kind === 'deep') {
+      const mission = deepSpace?.missions.find(x => x.id === id)
+      if (mission) {
+        switchFrame('solar')
+        selectSolarObject(deepSpaceSolarObject(mission))
+        if(at!=null)update({time:at,speed:1,playing:false,live:false})
+      }
+    } else if (kind) {
+      const object = system?.all.find(x => x.name === row.target || x.name.startsWith(kind + ' · '))
+      if (object) {
+        switchFrame('solar')
+        selectSolarObject(object)
+      }
+    } else if (row.source !== 'landers' && row.lat != null && row.lon != null) {
+      switchFrame('earth')
+      if(row.source==='dsn'||row.source==='fire')setDataLayers(prev=>({...prev,[row.source==='dsn'?'groundLinks':'showers']:true}))
+      requestAnimationFrame(() => camera.current?.focusSite(row.lat!, row.lon!))
+    }
+  }
+
   function switchFrame(next: Frame, openLaunches = false) {
     setFrame(next)
     setPanel(null)
@@ -806,6 +911,7 @@ function App() {
       setSidebarTab('launches')
       if (location.hash !== '#launches') history.replaceState(null, '', '#launches')
     } else if (next === 'earth') {
+      setEarthSelection(prev=>prev.type==='launch'?{type:'orbit',id:tracks[0]?.id??25544}:prev)
       setSidebarTab('tracked')
       if (location.hash !== '#earth') history.replaceState(null, '', '#earth')
     } else if (next === 'cosmos') {
@@ -895,6 +1001,14 @@ function App() {
 
   return (
     <>
+      {notice && !observatory && <button role="status" className="observatory-notice" onClick={() => setNotice('')}>{notice} <X size={16} /></button>}
+      {observatory && (
+        <Suspense fallback={<div className="observatory-notice">Opening observatory…</div>}>
+          <Observatory close={closeObservatory} open={openRecord} notice={notice} dismiss={() => setNotice('')}
+            time={time} system={system} deep={deepSpace} nea={neaRadar.data?.items} launch={launchFeed} catalog={earthCatalog}
+            location={observer} setLocation={setObserver} tracked={tracks.filter(x => !x.hidden).map(x => x.id)} />
+        </Suspense>
+      )}
       <header>
         <div className="brand">
           <img src="/orbit.svg" alt="" />
@@ -940,6 +1054,10 @@ function App() {
           >
             <Sparkles size={16} />
             <span>Cosmos</span>
+          </button>
+          <button type="button" aria-label="Observatory" title="Observatory · events, archives and sky"
+            onClick={() => { setPanel(null); setObservatory(true) }}>
+            <Telescope size={16} /><span>Observatory</span>
           </button>
         </nav>
         <button aria-label="Search objects" className="mobile-search" data-pop onClick={showSearch}>
@@ -990,7 +1108,8 @@ function App() {
         </div>
       </header>
 
-      <main className={frame === 'solar' || frame === 'cosmos' ? 'solar' : ''}>
+      <Navigation.Provider value={link}>
+      <main {...gestures} className={frame === 'solar' || frame === 'cosmos' ? 'solar' : ''}>
         {frame === 'cosmos' ? (
           <CosmosWorkspace
             dataLayers={dataLayers}
@@ -1011,6 +1130,8 @@ function App() {
         ) : frame === 'solar' ? (
           system && currentSolar ? (
             <SolarWorkspace
+              seek={time=>update({time,playing:false,speed:1,live:false})}
+              landing={landing?.body===currentSolar.name?landing.site:undefined}
               catalog={system}
               time={time}
               active={currentSolar}
@@ -1026,12 +1147,11 @@ function App() {
               setAdded={setSolarAdded}
               select={(obj) => selectSolarObject(obj, false)}
               onEnterEarth={() => switchFrame('earth')}
-              onEnterCosmos={() => switchFrame('cosmos')}
               layers={{
                 paths: displayLayers.paths,
                 labels: displayLayers.labels,
                 belt: dataLayers.asteroids,
-                linear: displayLayers.realScale,
+                linear: displayLayers.realScale,lightTime:displayLayers.lightTime,
               }}
               dataLayers={dataLayers}
               camera={sunCamera}
@@ -1051,9 +1171,9 @@ function App() {
               <Globe
                 observer={observer}
                 showObserver={sidebarTab === 'passes'}
-                onEnterSolar={() => switchFrame('solar')}
                 fields={earthFields}
                 launchPins={launchPins}
+                flight={flight} launchEpoch={activeLaunch?.net}
                 selectedLaunchId={earthSelection.type === 'launch' ? earthSelection.id : undefined}
                 selectLaunch={(id) => selectLaunchById(id, true)}
                 solarOverlay={solarOverlay}
@@ -1112,7 +1232,7 @@ function App() {
                         aria-selected={sidebarTab === 'tracked'}
                         onClick={() => {
                           setCollapsed(false)
-                          setSidebarTab('tracked')
+                          switchFrame('earth')
                         }}
                       >
                         Orbits
@@ -1122,6 +1242,7 @@ function App() {
                         aria-selected={sidebarTab === 'passes'}
                         onClick={() => {
                           setCollapsed(false)
+                          switchFrame('earth')
                           setSidebarTab('passes')
                         }}
                       >
@@ -1555,6 +1676,18 @@ function App() {
           counts={layerCounts}
         />
 
+        {((frame==='earth' && !flight) ||
+          (frame==='solar' && currentSolar?.name==='Earth') ||
+          (frame==='cosmos' && cosmosMode==='map' && activeCosmic.id==='sys-sol')) &&
+          <ScaleRail scale={scale}/>}
+        {frame==='earth'&&dataLayers.launches&&activeLaunch&&<FlightPanel key={activeLaunch.id} mission={activeLaunch} time={time}
+        flight={flight} connection={connection} now={realNow} load={f=>{
+          setImported(f)
+          if(f)camera.current?.focusSite(f.points[0].lat,f.points[0].lon,5e6)
+        }} seek={(seconds,play)=>{
+          update({time:activeLaunch.net+seconds*1000,playing:play,speed:play?10:1,live:false})
+          if(play&&flight)camera.current?.focusSite(flight.points[0].lat,flight.points[0].lon+(flight.model?5:0),4.9e6)
+        }}/>}
         <section className="controls">
           <div className="panel">
             <button title="Zoom in" aria-label="Zoom in" onClick={() => controls.current?.zoom(1.2)}>
@@ -1592,6 +1725,7 @@ function App() {
           </div>
         </section>
       </main>
+      </Navigation.Provider>
 
       <Timeline
         solar={frame === 'solar'}
@@ -1693,6 +1827,18 @@ function App() {
               >
                 Reset all layers &amp; display settings
               </button>
+              <section className="catalog-status" aria-label="Earth catalog updates">
+                <strong>Earth catalogs</strong>
+                {[satellites, debrisCatalog].map(({ data, failed, status, epoch }, i) => (
+                  <div key={i}>
+                    {i ? 'Debris & rocket bodies' : 'Satellites'} · {data.size.toLocaleString()} · {
+                      failed ? 'Update failed' : status === 'paused' ? 'Refresh paused'
+                      : status === 'enabled' ? 'Auto updates' : status === 'snapshot' ? 'Saved snapshot'
+                      : status === 'stale' ? 'Update overdue' : 'Loading'}
+                    {epoch && <small>Median epoch {epoch.slice(0,16).replace('T',' ')} UTC</small>}
+                  </div>
+                ))}
+              </section>
               <button className="secondary" onClick={() => setPanel('help')}>
                 Help and data sources
               </button>

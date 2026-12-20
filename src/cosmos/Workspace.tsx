@@ -60,13 +60,7 @@ function layerAllowsCosmic(obj: CosmicObject, layers: DataLayers): boolean {
   }
 }
 
-export function CosmosDetails({
-  obj,
-  planet,
-}: {
-  obj: CosmicObject
-  planet?: Exoplanet | null
-}) {
+export function CosmosDetails({ obj, planet }: { obj: CosmicObject; planet?: Exoplanet | null }) {
   if (planet) {
     return (
       <>
@@ -82,7 +76,15 @@ export function CosmosDetails({
           </div>
           <div>
             <dt>Habitable zone</dt>
-            <dd>{planet.habitableZone ? 'Yes (temperate zone)' : 'Outside habitable zone'}</dd>
+            <dd>
+              {obj.archive
+                ? planet.habitableZone
+                  ? 'Temperate flux candidate'
+                  : 'Unknown'
+                : planet.habitableZone
+                  ? 'Yes (temperate zone)'
+                  : 'Outside habitable zone'}
+            </dd>
           </div>
           <div>
             <dt>Semi-major axis</dt>
@@ -105,7 +107,9 @@ export function CosmosDetails({
           <div>
             <dt>Equilibrium temp</dt>
             <dd>
-              {planet.eqTempK} K ({Math.round(planet.eqTempK - 273.15)} °C)
+              {planet.eqTempK == null
+                ? 'Unknown'
+                : planet.eqTempK + ' K (' + Math.round(planet.eqTempK - 273.15) + ' °C)'}
             </dd>
           </div>
           <div>
@@ -114,11 +118,11 @@ export function CosmosDetails({
           </div>
           <div>
             <dt>System distance</dt>
-            <dd>{formatLightYears(obj.distanceLy)}</dd>
+            <dd>{obj.directionOnly ? 'Direction only' : formatLightYears(obj.distanceLy)}</dd>
           </div>
         </dl>
         <a className="secondary" href={obj.sourceUrl} target="_blank" rel="noreferrer">
-          Explore at NASA / ESO <ExternalLink size={14} />
+          View source <ExternalLink size={14} />
         </a>
       </>
     )
@@ -135,7 +139,8 @@ export function CosmosDetails({
         <div>
           <dt>Category</dt>
           <dd>
-            {obj.kind} · {obj.subtype}
+            {obj.archive ? '' : obj.kind + ' · '}
+            {obj.subtype}
           </dd>
         </div>
         {obj.designation && (
@@ -147,7 +152,7 @@ export function CosmosDetails({
         <div>
           <dt>Distance</dt>
           <dd>
-            {formatLightYears(obj.distanceLy)}
+            {obj.directionOnly ? 'Direction only' : formatLightYears(obj.distanceLy)}
             {obj.distanceLy > 0
               ? ` (${parsecs >= 1e6 ? (parsecs / 1e6).toFixed(2) + ' Mpc' : parsecs >= 1e3 ? (parsecs / 1e3).toFixed(1) + ' kpc' : parsecs.toFixed(2) + ' pc'})`
               : ''}
@@ -277,6 +282,8 @@ export function CosmosWorkspace({
   return (
     <>
       <CosmosScene
+        layers={dataLayers}
+        scale={scale}
         objects={sceneObjects}
         active={active}
         activePlanet={activePlanet}
@@ -292,7 +299,9 @@ export function CosmosWorkspace({
 
       <button className="panel mobile-objects" onClick={() => setMobileList(!mobileList)}>
         <List size={18} />
-        {mode === 'system' ? `${active.name.split(' (')[0]} worlds` : `Cosmos (${visibleObjects.length})`}
+        {mode === 'system'
+          ? `${active.name.split(' (')[0]} worlds`
+          : `Cosmos (${visibleObjects.length})`}
       </button>
 
       {mode !== 'map' && (
@@ -344,7 +353,10 @@ export function CosmosWorkspace({
                   >
                     <i />
                     <span>{pl.name}</span>
-                    <small>{pl.habitableZone ? 'HZ · ' : ''}{pl.semiMajorAu} AU</small>
+                    <small>
+                      {pl.habitableZone ? 'HZ · ' : ''}
+                      {pl.semiMajorAu} AU
+                    </small>
                   </button>
                 </div>
               ))}
@@ -382,11 +394,7 @@ export function CosmosWorkspace({
                     ['extragalactic', 'Extragalactic'],
                   ] as const
                 ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    className={scale === id ? 'chosen' : ''}
-                    onClick={() => setScale(id)}
-                  >
+                  <button key={id} className={scale === id ? 'chosen' : ''} onClick={() => setScale(id)}>
                     {label}
                   </button>
                 ))}
@@ -401,14 +409,14 @@ export function CosmosWorkspace({
                     <button className="choose" onClick={() => chooseObject(obj)}>
                       <i />
                       <span>{obj.name.split(' (')[0]}</span>
-                      <small>{formatLightYears(obj.distanceLy)}</small>
+                      <small>
+                        {obj.directionOnly ? 'Direction only' : formatLightYears(obj.distanceLy)}
+                      </small>
                     </button>
                   </div>
                 ))}
                 {!visibleObjects.length && (
-                  <div className="empty-note">
-                    Enable cosmic layers or switch scale to view objects.
-                  </div>
+                  <div className="empty-note">Enable cosmic layers or switch scale to view objects.</div>
                 )}
               </div>
             </>
@@ -420,7 +428,10 @@ export function CosmosWorkspace({
           style={{ '--color': showingPlanet ? activePlanet.color : active.color } as CSSProperties}
         >
           <div className="summary">
-            <span className="sat cosmos-badge" style={{ color: showingPlanet ? activePlanet.color : active.color }}>
+            <span
+              className="sat cosmos-badge"
+              style={{ color: showingPlanet ? activePlanet.color : active.color }}
+            >
               {showingPlanet ? (
                 <Globe2 size={22} />
               ) : active.kind === 'Black hole' ? (
@@ -437,11 +448,18 @@ export function CosmosWorkspace({
               <strong>{showingPlanet ? activePlanet.name : active.name}</strong>
               <small>
                 {showingPlanet
-                  ? `${activePlanet.type}${activePlanet.habitableZone ? ' · Habitable Zone' : ''}`
-                  : `${active.kind} · ${active.subtype}`}
+                  ? `${activePlanet.type}${activePlanet.habitableZone ? (active.archive ? ' · Temperate flux' : ' · Habitable Zone') : ''}`
+                  : active.archive
+                    ? active.subtype
+                    : `${active.kind} · ${active.subtype}`}
               </small>
             </button>
-            <button className="more" aria-label="Object details" title="Object details" onClick={details}>
+            <button
+              className="more"
+              aria-label="Object details"
+              title="Object details"
+              onClick={details}
+            >
               <Info size={18} />
             </button>
           </div>
@@ -460,7 +478,11 @@ export function CosmosWorkspace({
                   <Clock3 />
                   Year
                 </div>
-                <strong>{activePlanet.periodDays < 10 ? activePlanet.periodDays.toFixed(2) : Math.round(activePlanet.periodDays)}</strong>{' '}
+                <strong>
+                  {activePlanet.periodDays < 10
+                    ? activePlanet.periodDays.toFixed(2)
+                    : Math.round(activePlanet.periodDays)}
+                </strong>{' '}
                 <small>days</small>
               </div>
               <div className="metric">
@@ -475,7 +497,7 @@ export function CosmosWorkspace({
                   <Flame />
                   Eq. Temp
                 </div>
-                <strong>{activePlanet.eqTempK}</strong> <small>K</small>
+                <strong>{activePlanet.eqTempK ?? '—'}</strong> <small>K</small>
               </div>
             </div>
           ) : (
@@ -485,7 +507,9 @@ export function CosmosWorkspace({
                   <MoveHorizontal />
                   Distance
                 </div>
-                <strong className="metric-text">{formatLightYears(active.distanceLy)}</strong>
+                <strong className="metric-text">
+                  {active.directionOnly ? 'Sky only' : formatLightYears(active.distanceLy)}
+                </strong>
               </div>
               <div className="metric">
                 <div>
@@ -497,7 +521,9 @@ export function CosmosWorkspace({
                     ? formatSolarMass(active.massSolar)
                     : active.radiusLy
                       ? formatLightYears(active.radiusLy)
-                      : active.kind}
+                      : active.archive
+                        ? active.subtype
+                        : active.kind}
                 </strong>
               </div>
               <div className="metric">
@@ -506,7 +532,9 @@ export function CosmosWorkspace({
                   {active.spectralType ? 'Class' : active.constellation ? 'Sky' : 'Structure'}
                 </div>
                 <strong className="metric-text">
-                  {active.spectralType?.split(' ')[0] ?? active.constellation?.split(' ')[0] ?? active.subtype.split(' ')[0]}
+                  {active.spectralType?.split(' ')[0] ??
+                    active.constellation?.split(' ')[0] ??
+                    active.subtype.split(' ')[0]}
                 </strong>
               </div>
               <div className="metric">
@@ -516,7 +544,7 @@ export function CosmosWorkspace({
                 </div>
                 <strong className="metric-text">
                   {active.planets
-                    ? `${active.planets.length} known`
+                    ? `${active.planets.length} modeled`
                     : active.hasJets
                       ? 'Relativistic'
                       : (active.discovered?.split(' ')[0] ?? 'Cataloged')}
@@ -540,10 +568,18 @@ export function CosmosWorkspace({
             </button>
           )}
           {active.planets && active.planets.length > 0 && mode !== 'system' && (
-            <button className="focus" onClick={() => enterSystem(active)}>
+            <button
+              className="focus"
+              onClick={() =>
+                enterSystem(
+                  active,
+                  active.planets?.find((p) => p.name === active.name),
+                )
+              }
+            >
               <Globe2 size={16} />
-              Explore {active.planets.length}{' '}
-              {active.planets.length === 1 ? 'exoplanet' : 'exoplanets'} in 3D
+              Explore {active.planets.length} {active.planets.length === 1 ? 'exoplanet' : 'exoplanets'}{' '}
+              in 3D
             </button>
           )}
           {active.kind === 'Black hole' && mode !== 'blackhole' && (

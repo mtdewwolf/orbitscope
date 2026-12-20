@@ -1,17 +1,7 @@
 import { Clock3, Gauge, MoveHorizontal, Radio, Sparkles, Compass } from 'lucide-react'
-import {
-  deepSpaceState,
-  formatLightTime,
-  type DeepSpaceMission,
-} from './deepspace'
+import { deepSpaceState, formatLightTime, type DeepSpaceMission } from './deepspace'
 import { au, type Point3 } from './dynamics'
-import {
-  formatDiameter,
-  neaDangerTier,
-  parseCadDate,
-  type NeaApproach,
-  type NeaCatalog,
-} from './nea'
+import { formatDiameter, neaDangerTier, parseCadDate, type NeaApproach, type NeaCatalog } from './nea'
 
 function fmtNum(v: number) {
   return v >= 1000
@@ -90,14 +80,17 @@ export function DeepSpacePanel({
         </dl>
         {!st.inRange && (
           <p className="warning">
-            Selected date is outside the bundled Horizons ephemeris window; displaying nearest
-            endpoint.
+            Selected date is outside the bundled Horizons ephemeris window; displaying nearest endpoint.
           </p>
         )}
       </>
     )
   }
 
+  if (!st.inRange)
+    return (
+      <p>Outside this mission’s saved path. Select the mission again to replay from its first sample.</p>
+    )
   return (
     <div className="metrics">
       <div className="metric">
@@ -144,11 +137,7 @@ export function NeaRadarPanel({
   onSelectApproach: (item: NeaApproach) => void
 }) {
   if (failed) {
-    return (
-      <div className="empty-note">
-        Could not load JPL Close-Approach radar data.
-      </div>
-    )
+    return <div className="empty-note">Could not load JPL Close-Approach radar data.</div>
   }
   if (!catalog) {
     return <div className="empty-note">Loading JPL Close-Approach radar…</div>
