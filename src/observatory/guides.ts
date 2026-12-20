@@ -20,9 +20,16 @@ export const life = [
   guide(
     'K2-18 b',
     'Atmosphere',
-    'Webb detected methane and carbon dioxide. Claims about possible biosignatures remain under debate. No biological origin has been established.',
+    'Webb detected methane. See Biosignatures for competing interpretations of the carbon dioxide and sulfur signals.',
     nasa + 'missions/webb/webb-discovers-methane-carbon-dioxide-in-atmosphere-of-k2-18-b/',
-    { ly: 124, quality: 'Candidate' },
+    { ly: 124, quality: 'Candidate', target: 'worlds:K2-18 b' },
+  ),
+  guide(
+    'Breakthrough Listen Exotica Catalog',
+    'SETI survey',
+    '697 sidereal targets chosen to cover the astrophysical zoo—prototypes, superlatives, anomalies and controls—for technosignature searches. Open SETI targets to browse and map them.',
+    'https://seti.berkeley.edu/exotica',
+    { quality: 'Catalog' },
   ),
   guide(
     'Proxima Centauri · BLC1',

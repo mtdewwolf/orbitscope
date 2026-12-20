@@ -1,0 +1,122 @@
+[
+  {
+    "id": "VGR1",
+    "name": "Voyager 1",
+    "color": "#f9c74f"
+  },
+  {
+    "id": "VGR2",
+    "name": "Voyager 2",
+    "color": "#90e0ef"
+  },
+  {
+    "id": "NHOR",
+    "name": "New Horizons",
+    "color": "#c77dff"
+  },
+  {
+    "id": "PSP",
+    "name": "Parker Solar Probe",
+    "color": "#ff7b54"
+  },
+  {
+    "id": "ECLIP",
+    "name": "Europa Clipper",
+    "color": "#64dfdf"
+  },
+  {
+    "id": "PSYC",
+    "name": "Psyche",
+    "color": "#f4a261"
+  },
+  {
+    "id": "LUCY",
+    "name": "Lucy",
+    "color": "#80ed99"
+  },
+  {
+    "id": "JUICE",
+    "name": "JUICE",
+    "color": "#56e0aa"
+  },
+  {
+    "id": "SOLO",
+    "name": "Solar Orbiter",
+    "color": "#ffc05f"
+  },
+  {
+    "id": "BEPI",
+    "name": "BepiColombo MPO",
+    "color": "#9ca2ff"
+  },
+  {
+    "id": "CASS",
+    "name": "Cassini",
+    "color": "#eab785"
+  },
+  {
+    "id": "ROSE",
+    "name": "Rosetta",
+    "color": "#cda0e6"
+  },
+  {
+    "id": "GALI",
+    "name": "Galileo",
+    "color": "#f4a261"
+  },
+  {
+    "id": "JUNO",
+    "name": "Juno",
+    "color": "#84dcc6"
+  },
+  {
+    "id": "MESS",
+    "name": "MESSENGER",
+    "color": "#b8c0ff"
+  },
+  {
+    "id": "DAWN",
+    "name": "Dawn",
+    "color": "#ffd166"
+  },
+  {
+    "id": "KEPL",
+    "name": "Kepler",
+    "color": "#cdb4db"
+  },
+  {
+    "id": "SPIT",
+    "name": "Spitzer",
+    "color": "#ffafcc"
+  },
+  {
+    "id": "PION",
+    "name": "Pioneer 10",
+    "color": "#f9c74f"
+  },
+  {
+    "id": "PIO2",
+    "name": "Pioneer 11",
+    "color": "#90e0ef"
+  },
+  {
+    "id": "DART",
+    "name": "DART",
+    "color": "#f99066"
+  },
+  {
+    "id": "STARDUST",
+    "name": "Stardust",
+    "color": "#95eaff"
+  },
+  {
+    "id": "HAYABUSA",
+    "name": "Hayabusa",
+    "color": "#d1b2ff"
+  },
+  {
+    "id": "ULYSSES",
+    "name": "Ulysses",
+    "color": "#ffce77"
+  }
+]

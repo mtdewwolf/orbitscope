@@ -23,8 +23,8 @@ import { displayPosition } from '../src/orbits.ts'
 import { webb, webbState } from '../src/solar/webb.ts'
 import { groupLaunchPins } from '../src/launches/data.ts'
 
-test('all 29 data layers can be enabled at once, cleared, and sanitized', () => {
-  assert.equal(layerCatalog.length, 29)
+test('all 35 data layers can be enabled at once, cleared, and sanitized', () => {
+  assert.equal(layerCatalog.length, 35)
   assert.equal(activeLayerCount(allDataLayers), layerCatalog.length)
   assert.equal(allLayersEnabled(allDataLayers), true)
   assert.equal(hasAnyEarthLayer(allDataLayers), true)

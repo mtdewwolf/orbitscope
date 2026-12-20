@@ -35,13 +35,23 @@ import {
   projectSolarPoint,
 } from '../src/solar/webgl.ts'
 
-test('deep space catalog includes all 12 JPL Horizons missions with accurate distances and light times', () => {
+test('deep space catalog includes all 24 JPL Horizons missions with accurate distances and light times', () => {
   const catalog = JSON.parse(
     gunzipSync(readFileSync(new URL('../public/solar/deepspace.gz', import.meta.url))),
   )
-  assert.equal(catalog.missions.length, 12)
-  for (const id of ['CASS', 'ROSE', 'BEPI', 'JUICE', 'SOLO'])
-    assert.ok(catalog.missions.find((m) => m.id === id)?.rows.length > 500)
+  assert.equal(catalog.missions.length, 24)
+  for (const m of catalog.missions) {
+    assert.ok(isDeepSpaceId(m.id), m.id)
+    assert.ok(matchDeepSpace(m.name).some((x) => x.id === m.id), m.name)
+    assert.ok(m.rows.every((r, i) => !i || r[0] > m.rows[i - 1][0]))
+  }
+  for (const id of ['VGR1', 'VGR2', 'NHOR', 'PSP']) {
+    const m = catalog.missions.find(x => x.id === id)
+    assert.equal(m.startDay, Date.parse(m.launched) / 86400000 + 1)
+  }
+  for (const id of ['CASS', 'ROSE', 'BEPI', 'JUICE', 'SOLO', 'GALI', 'JUNO', 'MESS', 'DAWN', 'KEPL', 'SPIT', 'PION', 'PIO2'])
+    assert.ok(catalog.missions.find((m) => m.id === id)?.rows.length > 50, id)
+  assert.equal(catalog.missions.find((m) => m.id === 'GALI').status, 'Historical mission · Jupiter orbiter')
   const vgr1 = catalog.missions.find((m) => m.id === 'VGR1')
   const psp = catalog.missions.find((m) => m.id === 'PSP')
   assert.ok(vgr1 && psp)

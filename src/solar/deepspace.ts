@@ -1,3 +1,4 @@
+import missionIndex from './missionIndex.json' with { type: 'json' }
 import { useEffect, useState } from 'react'
 import { readCompressed } from '../compressed.ts'
 import { au, day, type Point3, type SolarObject } from './dynamics.ts'
@@ -34,40 +35,20 @@ export type DeepSpaceState = {
 
 const SPEED_OF_LIGHT_KMS = 299792.458
 
-export const deepSpaceStaticMeta: readonly {
-  id: string
-  name: string
-  color: string
-  aliases: string[]
-}[] = [
-  { id: 'VGR1', name: 'Voyager 1', color: '#f9c74f', aliases: ['voyager 1', 'vgr1', 'interstellar'] },
-  { id: 'VGR2', name: 'Voyager 2', color: '#90e0ef', aliases: ['voyager 2', 'vgr2', 'interstellar'] },
-  {
-    id: 'NHOR',
-    name: 'New Horizons',
-    color: '#c77dff',
-    aliases: ['new horizons', 'nhor', 'pluto probe', 'kuiper'],
-  },
-  {
-    id: 'PSP',
-    name: 'Parker Solar Probe',
-    color: '#ff7b54',
-    aliases: ['parker solar probe', 'parker', 'psp', 'solar probe'],
-  },
-  {
-    id: 'ECLIP',
-    name: 'Europa Clipper',
-    color: '#64dfdf',
-    aliases: ['europa clipper', 'clipper', 'eclip'],
-  },
-  { id: 'PSYC', name: 'Psyche', color: '#f4a261', aliases: ['psyche', '16 psyche', 'psyc'] },
-  { id: 'LUCY', name: 'Lucy', color: '#80ed99', aliases: ['lucy', 'trojan'] },
-  { id: 'JUICE', name: 'JUICE', color: '#56e0aa', aliases: ['juice', 'juice'] },
-  { id: 'SOLO', name: 'Solar Orbiter', color: '#ffc05f', aliases: ['solar orbiter', 'solo'] },
-  { id: 'BEPI', name: 'BepiColombo MPO', color: '#9ca2ff', aliases: ['bepicolombo mpo', 'bepi'] },
-  { id: 'CASS', name: 'Cassini', color: '#eab785', aliases: ['cassini', 'cass'] },
-  { id: 'ROSE', name: 'Rosetta', color: '#cda0e6', aliases: ['rosetta', 'rose'] },
-]
+const aliases: Record<string, string[]> = {
+  VGR1: ['interstellar'],
+  VGR2: ['interstellar'],
+  NHOR: ['pluto probe', 'kuiper'],
+  PSP: ['solar probe'],
+  PSYC: ['16 psyche'],
+  LUCY: ['trojan'],
+  DART: ['dimorphos', 'double asteroid redirection test'],
+  STARDUST: ['wild 2', 'tempel 1'],
+  HAYABUSA: ['itokawa', 'muses-c'],
+}
+export const deepSpaceStaticMeta = missionIndex.map(m => ({
+  ...m, aliases: [m.id.toLowerCase(), ...(aliases[m.id] ?? [])],
+}))
 
 export const deepSpaceIds = new Set(deepSpaceStaticMeta.map((m) => m.id))
 

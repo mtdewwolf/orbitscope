@@ -39,10 +39,13 @@ import {
 } from './cosmos/catalog'
 import { schedule, type Launch } from './launches/data'
 import type { Frame } from './layers'
+import { queryCatalog } from './universe/workerClient'
+import type { DeepSkyHit } from './universe/search'
 
 export const searchCategories = [
   'All',
   'Cosmos',
+  'Deep sky',
   'Planets',
   'Deep Space',
   'Moons',
@@ -61,6 +64,7 @@ type SearchItem =
   | { source: 'earth'; entry: Entry; score: number }
   | { source: 'launch'; mission: Launch; score: number }
   | { source: 'cosmos'; object: CosmicObject; planet?: Exoplanet; score: number }
+  | { source: 'deep'; hit: DeepSkyHit; score: number }
 
 type Props = {
   input: RefObject<HTMLInputElement | null>
@@ -105,6 +109,7 @@ export function UnifiedSearch({
   const [cursor, setCursor] = useState(0)
   const [limit, setLimit] = useState(50)
   const [response, setResponse] = useState<{ key: string; items: ObjectInfo[] } | null>(null)
+  const [deepResult,setDeepResult]=useState<{query:string;hits:DeepSkyHit[];failed:string[]}>()
   const [error, setError] = useState('')
   const list = useRef<HTMLDivElement>(null)
   const worker = useRef<Worker | null>(null)
@@ -122,8 +127,20 @@ export function UnifiedSearch({
 
   const minorSearch = category === 'Asteroids' || (category === 'All' && query.length >= 2)
   const key = JSON.stringify([category, query, limit])
-  const busy = open && !!solarCatalog && minorSearch && response?.key !== key
+  const searchDeep=open&&query.length>=3&&(category==='All'||category==='Deep sky')
+  const deep=searchDeep&&deepResult?.query===query?deepResult:undefined
+  const deepHits=deep?.hits
+  const busy = (searchDeep&&!deep)||(open && !!solarCatalog && minorSearch && response?.key !== key)
   const remote = response?.key === key ? response.items : undefined
+
+  useEffect(() => {
+    if(!searchDeep){setDeepResult(undefined);return}
+    let cancel: (()=>void)|undefined
+    const timer=window.setTimeout(()=>{
+      cancel=queryCatalog(query,result=>setDeepResult({...result,query}))
+    },180)
+    return ()=>{window.clearTimeout(timer); cancel?.()}
+  },[searchDeep,query])
 
   useEffect(
     () => () => {
@@ -195,7 +212,8 @@ export function UnifiedSearch({
       category === 'SpaceX' ||
       category === 'Debris'
     const wantLaunches = category === 'All' || category === 'Launches' || category === 'SpaceX'
-    const wantCosmos = category === 'All' || category === 'Cosmos'
+    const wantCosmos =
+      category === 'All' || category === 'Cosmos' || category === 'Deep sky'
 
     // Empty query curated starter view
     if (!q && category === 'All') {
@@ -385,6 +403,10 @@ export function UnifiedSearch({
       }
     }
 
+    if (q && (category === 'All' || category === 'Deep sky'))
+      for (const hit of deepHits??[])
+        items.push({ source: 'deep', hit, score: hit.score + 0.25 })
+
     if (q) {
       items.sort((a, b) => a.score - b.score)
     } else if (category === 'SpaceX') {
@@ -402,7 +424,7 @@ export function UnifiedSearch({
       })
     }
     return items
-  }, [open, query, category, frame, solarCatalog, earthCatalog, launches, remote, minorSearch])
+  }, [open, query, category, frame, solarCatalog, earthCatalog, launches, remote, minorSearch, deepHits])
 
   async function pick(item: SearchItem) {
     if (item.source === 'earth') {
@@ -417,6 +439,11 @@ export function UnifiedSearch({
     }
     if (item.source === 'cosmos') {
       onSelectCosmic?.(item.object, item.planet)
+      close()
+      return
+    }
+    if (item.source === 'deep') {
+      onSelectCosmic?.(item.hit.object)
       close()
       return
     }
@@ -445,14 +472,14 @@ export function UnifiedSearch({
     earthCatalog.size +
     launches.length +
     cosmicCatalog.length +
-    totalExoplanetCount()
+    totalExoplanetCount() + 2558653 + 1021800
 
   return (
     <div className={'search pop solar-search ' + (open ? 'open' : '')} data-pop>
       <Search size={18} />
       <input
         ref={input}
-        placeholder="Search galaxies, black holes, exoplanets, satellites…"
+        placeholder="Search galaxies, quasars, stars, exoplanets, satellites…"
         aria-label="Search galaxies, black holes, nebulae, exoplanets, Solar System, satellites, and launches"
         value={text}
         onFocus={show}
@@ -461,7 +488,7 @@ export function UnifiedSearch({
         onKeyDown={(e) => {
           if (e.key === 'Escape') close()
           if (e.key === 'Enter') {
-            if (busy) pendingEnter.current = key
+            if (busy && (!results[cursor] || results[cursor].score>0)) pendingEnter.current = key
             else if (results[cursor]) pick(results[cursor])
           }
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -518,6 +545,7 @@ export function UnifiedSearch({
                       : 'No matching objects'}
             </h4>
             {error && <p role="alert">{error}</p>}
+            {!!deep?.failed.length && <p role="alert">Unavailable catalogs · {deep.failed.join(', ')}</p>}
             {results.slice(0, limit).map((item, i) => {
               if (item.source === 'solar') {
                 const o = item.info
@@ -573,6 +601,33 @@ export function UnifiedSearch({
                       {pl
                         ? `${pl.type} · ${c.name.split(' (')[0]}`
                         : `${c.kind} · ${formatLightYears(c.distanceLy)}`}
+                    </small>
+                    <ChevronRight />
+                  </button>
+                )
+              }
+              if (item.source === 'deep') {
+                const object = item.hit.object
+                return (
+                  <button
+                    key={'d-' + item.hit.key + '-' + object.id}
+                    id={'uni-result-' + i}
+                    className={i === cursor ? 'hover' : ''}
+                    onClick={() => pick(item)}
+                  >
+                    {item.hit.key === 'quasars' ? (
+                      <Sparkles style={{ color: object.color }} />
+                    ) : item.hit.key === 'clusters' ? (
+                      <Orbit style={{ color: object.color }} />
+                    ) : item.hit.key === 'seti' ? (
+                      <CircleDot style={{ color: object.color }} />
+                    ) : (
+                      <Sun style={{ color: object.color }} />
+                    )}
+                    <b>{object.name}</b>
+                    <small>
+                      {object.subtype} ·{' '}
+                      {object.directionOnly ? 'sky direction' : formatLightYears(object.distanceLy)}
                     </small>
                     <ChevronRight />
                   </button>

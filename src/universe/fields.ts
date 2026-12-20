@@ -1,4 +1,5 @@
 import { archives, type Datum } from '../observatory/catalog.ts'
+import type { CompactCatalog } from './compact.ts'
 import {
   cosmicWorldPosition,
   type CosmicObject,
@@ -10,6 +11,12 @@ export const fieldColors = {
   worlds: '#3debb9',
   pulsars: '#f28bff',
   ngc: '#f3bd77',
+  quasars: '#ffb86b',
+  clusters: '#ff8e72',
+  voids: '#8ff3de',
+  filaments: '#b5abff',
+  lensing: '#ff91cb',
+  seti: '#7dffd4',
   frbs: '#ff818e',
   notices: '#ff6ed1',
 }
@@ -53,13 +60,22 @@ export function cosmicRecord(row: Datum, system?: Datum[]): CosmicObject {
     id: key + '/' + row.id,
     name: row.name,
     designation: row.host || row.id,
+    spine: row.spine,
+    lens: row.lens,
     kind:
-      key === 'ngc' && /Galaxy/.test(row.kind)
-        ? 'Galaxy'
-        : key === 'ngc' && /nebula|nursery|remnant/i.test(row.kind)
-          ? 'Nebula'
-          : 'Star system',
+      key === 'filaments'
+        ? 'Cosmic filament'
+        : key === 'voids'
+          ? 'Cosmic void'
+          : key === 'quasars'
+            ? 'Active nucleus'
+            : key === 'lensing' || key === 'clusters' || (key === 'ngc' && /Galaxy/.test(row.kind))
+              ? 'Galaxy'
+              : key === 'ngc' && /nebula|nursery|remnant/i.test(row.kind)
+                ? 'Nebula'
+                : 'Star system',
     subtype: row.kind,
+    radiusLy: row.radiusLy,
     raDeg: row.ra!,
     decDeg: row.dec!,
     distanceLy: row.ly || 0,
@@ -70,6 +86,11 @@ export function cosmicRecord(row: Datum, system?: Datum[]): CosmicObject {
       key === 'notices' &&
         'Candidate position extracted from a circular. Follow-ups may refer to other sources.',
       key === 'ngc' && row.ly && 'Approximate Hubble-law distance · z ' + row.redshift,
+      (key === 'quasars' || key === 'clusters') &&
+        row.redshift != null &&
+        'Redshift z ' + row.redshift,
+      key === 'seti' &&
+        'Listed in the Breakthrough Listen Exotica Catalog; appearance here does not mean a signal was detected.',
       row.host && 'Host ' + row.host,
       row.info,
       row.mag != null && 'Magnitude ' + row.mag,
@@ -77,16 +98,63 @@ export function cosmicRecord(row: Datum, system?: Datum[]): CosmicObject {
       .filter(Boolean)
       .join(' · '),
     fact:
-      key === 'ngc' && row.ly
-        ? 'Approximate distance from redshift assuming H₀ = 70 km/s/Mpc. Galaxy motions can affect this estimate.'
-        : row.ly
-          ? 'Light travel time is approximately ' +
-            row.ly.toLocaleString() +
-            ' years. Distances are compressed on this map.'
-          : 'Sky direction only. This record has no distance in the archive. It appears on the outer sky sphere.',
+      key === 'lensing'
+        ? 'A foreground galaxy cluster bends the light of distant galaxies. Multiple images of the same galaxy help trace where mass is concentrated.'
+        : key === 'filaments'
+          ? 'The bright path follows the survey spine. Its marker is a middle sample. The Bisous model infers these structures from galaxies. The map compresses distances and assumes h = 0.7.'
+          : key === 'voids'
+            ? 'The outline shows the largest sphere found inside this underdense region. The full void has an irregular shape. Distances use h = 0.7 and logarithmic spacing.'
+            : row.ly && (key === 'quasars' || key === 'clusters')
+              ? 'Approximate comoving distance from redshift in a flat ΛCDM model (H₀ = 70 km/s/Mpc, Ωm = 0.3). Distances are compressed on this map.'
+              : key === 'ngc' && row.ly
+                ? 'Approximate distance from redshift assuming H₀ = 70 km/s/Mpc. Galaxy motions can affect this estimate.'
+                : row.ly
+                  ? 'Light travel time is approximately ' +
+                    row.ly.toLocaleString() +
+                    ' years. Distances are compressed on this map.'
+                  : 'Sky direction only. This record has no distance in the archive. It appears on the outer sky sphere.',
     color: fieldColors[key],
-    sourceUrl: row.url || archives[key][2],
+    sourceUrl: row.url || archives[key]?.[2] || 'https://heasarc.gsfc.nasa.gov/',
   }
+}
+export function compactFieldData(
+  catalog: CompactCatalog,
+  key: 'stars' | 'quasars',
+  scale: CosmicScale,
+) {
+  const hex = parseInt(fieldColors[key].slice(1), 16)
+  const packed = new Float32Array(catalog.count * 8)
+  const lookup = new Uint32Array(catalog.count)
+  let count = 0
+  // Distribute the moving-camera preview over the whole sky despite the source sort order.
+  for (let phase = 0; phase < 32; phase++)
+    for (let i = phase; i < catalog.count; i += 32) {
+      const ly = catalog.ly[i]
+      if (
+        scale !== 'all' &&
+        (!ly || (scale === 'local' ? ly > 2000 : scale === 'milkyway' ? ly > 100000 : ly < 100000))
+      )
+        continue
+      const pos = cosmicWorldPosition({
+        raDeg: catalog.ra[i],
+        decDeg: catalog.dec[i],
+        distanceLy: ly || 0,
+        directionOnly: !ly,
+      })
+      const m = catalog.mag[i] === -32768 ? 9 : catalog.mag[i] / 100
+      const alpha =
+        key === 'stars' ? Math.max(0.135, 0.62 - m * 0.052) : key === 'quasars' ? 0.78 : 0.85
+      const size = key === 'stars' ? Math.max(32, 195 - 18 * m) : 235
+      packed.set(
+        [...pos, (hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255, alpha, size],
+        count * 8,
+      )
+      lookup[count] = i
+      count++
+    }
+  return count === catalog.count
+    ? { vertices: packed, lookup }
+    : { vertices: packed.slice(0, count * 8), lookup: lookup.slice(0, count) }
 }
 export function fieldData(rows: Datum[], key: FieldKey, scale: CosmicScale) {
   const hex = parseInt(fieldColors[key].slice(1), 16)
@@ -97,7 +165,8 @@ export function fieldData(rows: Datum[], key: FieldKey, scale: CosmicScale) {
     if (!mappable(r)) continue
     if (
       scale !== 'all' &&
-      (!r.ly || (scale === 'local' ? r.ly > 2000 : scale === 'milkyway' ? r.ly > 100000 : r.ly < 100000))
+      (!r.ly ||
+        (scale === 'local' ? r.ly > 2000 : scale === 'milkyway' ? r.ly > 100000 : r.ly < 100000))
     )
       continue
     const pos = cosmicWorldPosition({
@@ -107,8 +176,26 @@ export function fieldData(rows: Datum[], key: FieldKey, scale: CosmicScale) {
       directionOnly: !r.ly,
     })
     const m = r.mag ?? 9
-    const alpha = key === 'stars' ? Math.max(0.135, 0.62 - m * 0.052) : key === 'ngc' ? 0.52 : 0.85
-    const size = key === 'stars' ? Math.max(32, 195 - 18 * m) : key === 'ngc' ? 215 : 255
+    const alpha =
+      key === 'stars'
+        ? Math.max(0.135, 0.62 - m * 0.052)
+        : key === 'ngc'
+          ? 0.52
+          : key === 'clusters'
+            ? 0.78
+            : 0.85
+    const size =
+      key === 'filaments'
+        ? 100
+        : key === 'stars'
+          ? Math.max(32, 195 - 18 * m)
+          : key === 'ngc'
+            ? 215
+            : key === 'clusters'
+              ? 290
+              : key === 'quasars'
+                ? 235
+                : 255
     packed.set(
       [...pos, (hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255, alpha, size],
       indices.length * 8,
@@ -126,10 +213,11 @@ export function pickPoint(
   x: number,
   y: number,
   radius: number,
+  stride = 8,
 ) {
   let index = -1,
     distance = radius ** 2
-  for (let i = 0; i < data.length; i += 8) {
+  for (let i = 0; i < data.length; i += stride) {
     const a = data[i],
       b = data[i + 1],
       c = data[i + 2]
@@ -139,9 +227,35 @@ export function pickPoint(
     if (dx * dx > distance) continue
     const dy = ((1 - (v[1] * a + v[5] * b + v[9] * c + v[13]) / w) * height) / 2 - y
     if (dx * dx + dy * dy < distance) {
-      index = i / 8
+      index = i / stride
       distance = dx * dx + dy * dy
     }
   }
   return { index, radius: Math.sqrt(distance) }
+}
+
+// GL_LINES duplicates intermediate vertices so separate filaments never connect.
+export function filamentLines(rows: { spine?: number[] }[]) {
+  const size = rows.reduce((n, r) => n + Math.max(0, (r.spine?.length ?? 0) - 3) * 2, 0)
+  const lines = new Float32Array(size)
+  let offset = 0
+  for (const { spine } of rows) {
+    if (!spine || spine.length < 6) continue
+    for (let i = 0; i < spine.length; i += 3) {
+      const xyz = cosmicWorldPosition({
+        raDeg: spine[i],
+        decDeg: spine[i + 1],
+        distanceLy: spine[i + 2],
+      })
+      if (i > 0) {
+        lines.set(xyz, offset)
+        offset += 3
+      }
+      if (i + 3 < spine.length) {
+        lines.set(xyz, offset)
+        offset += 3
+      }
+    }
+  }
+  return lines
 }

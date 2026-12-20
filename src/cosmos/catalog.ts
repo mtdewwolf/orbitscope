@@ -1,4 +1,4 @@
-export type CosmicKind = 'Star system' | 'Nebula' | 'Black hole' | 'Galaxy'
+export type CosmicKind = 'Star system' | 'Nebula' | 'Black hole' | 'Galaxy' | 'Cosmic void' | 'Cosmic filament' | 'Active nucleus'
 
 export type CosmicScale = 'all' | 'local' | 'milkyway' | 'extragalactic'
 
@@ -33,6 +33,8 @@ export type CosmicObject = {
   name: string
   designation?: string
   archive?: import("../universe/fields").FieldKey
+  lens?: {id:string;arcmin:number}
+  spine?: number[]
   directionOnly?: boolean
   kind: CosmicKind
   subtype: string
@@ -989,9 +991,25 @@ export const cosmicCatalog: readonly CosmicObject[] = [
 
   // ======================== NEBULAE ========================
   {
+    id: 'neb-hand',
+    name: 'Hand of God',
+    designation: 'MSH 15-52 · PSR B1509-58 · PSR J1513-5908 · G320.4-1.2',
+    kind: 'Nebula',
+    subtype: 'Pulsar wind nebula',
+    raDeg: 228.48255,
+    decDeg: -59.136,
+    distanceLy: 14350.9,
+    constellation: 'Circinus',
+    color: '#bd91ff',
+    accent: '#59ceff',
+    summary: 'A spinning neutron star drives a wind of particles that glows in X-rays. The map uses the ATNF position and distance for its pulsar. Chandra estimates about 17,000 light-years. The shape is illustrative.',
+    fact: 'The pulsar sits at the base of the palm. IXPE traced the magnetic field along the fingers by measuring how the X-rays are polarized.',
+    sourceUrl: 'https://chandra.harvard.edu/photo/2023/msh1552/',
+  },
+  {
     id: 'neb-helix',
     name: 'Helix Nebula',
-    designation: 'NGC 7293 · Caldwell 63',
+    designation: 'NGC 7293 · Caldwell 63 · Eye of God',
     kind: 'Nebula',
     subtype: 'Planetary Nebula',
     raDeg: 337.411,
@@ -1748,4 +1766,24 @@ export function matchCosmic(query: string): Array<{ object: CosmicObject; planet
     }
   }
   return out.sort((a, b) => a.score - b.score || a.object.distanceLy - b.object.distanceLy)
+}
+
+// Sample the sphere in comoving space, then compress each vertex with the map's radial law.
+export function voidOutline(obj: CosmicObject) {
+  if (obj.archive !== 'voids' || !obj.radiusLy || !obj.distanceLy) return new Float32Array()
+  const center = raDecToDirection(obj.raDeg, obj.decDeg).map(n=>n*obj.distanceLy)
+  const lines: number[] = []
+  for(let plane=0;plane<3;plane++) {
+    for(let i=0;i<=80;i++){
+      const angle=i*Math.PI/40
+      const p=center.slice()
+      p[plane]+=obj.radiusLy*Math.cos(angle)
+      p[(plane+1)%3]+=obj.radiusLy*Math.sin(angle)
+      const d=Math.hypot(...p)
+      const v=p.map(n=>n*4.4*Math.log10(1+d*1.4)/d)
+      lines.push(...v)
+      if(i>0&&i<80)lines.push(...v)
+    }
+  }
+  return new Float32Array(lines)
 }

@@ -15,8 +15,14 @@ export type Datum = {
   mag?: number
   redshift?: number
   separation?: number
+  lens?: {id:string;arcmin:number}
+  spine?: number[]
+  studies?: import('./biosignatures.ts').Study[]
+  encounter?: import('./conjunction.ts').Encounter
+  reentry?: import('./reentry.ts').Reentry
   km?: number
   ly?: number
+  radiusLy?: number
   siblings?: Datum[]
   host?: string
   orbit?: number
@@ -79,7 +85,7 @@ export const archives: Record<string, [string, string, string]> = {
     'STScI',
     'https://www.stsci.edu/jwst/science-execution/observing-schedules',
   ],
-  stars: ['Stars & variables', 'HYG 4.1 • CC BY-SA 4.0', 'https://github.com/astronexus/HYG-Database'],
+  stars: ['Stars & variables', 'AT-HYG 4.0 • CC BY-SA 4.0', 'https://codeberg.org/astronexus/athyg'],
   worlds: ['Exoplanets', 'NASA Exoplanet Archive', 'https://exoplanetarchive.ipac.caltech.edu/'],
   pulsars: [
     'Pulsars & magnetars',
@@ -87,12 +93,27 @@ export const archives: Record<string, [string, string, string]> = {
     'https://www.atnf.csiro.au/research/pulsar/psrcat/',
   ],
   ngc: ['Clusters & galaxies', 'OpenNGC • CC BY-SA 4.0', 'https://github.com/mattiaverga/OpenNGC'],
+  quasars: [
+    'Quasars & AGN',
+    'MILLIQUAS v8 • E. W. Flesch',
+    'https://quasars.org/milliquas.htm',
+  ],
+  lensing: ['Lensing mass maps', 'Hubble Frontier Fields · Diego v4', 'https://archive.stsci.edu/prepds/frontier/lensmodels/'],
+  filaments: ['Cosmic filaments', 'Tempel et al. · SDSS DR8', 'https://www.aai.ee/~elmo/sdss-filaments/'],
+  voids: ['Cosmic voids', 'VAST DR7 v1 • Douglass et al.', 'https://zenodo.org/records/5834787'],
+  clusters: [
+    'Galaxy clusters',
+    'MCXC • Piffaretti+ 2011 · Abell • Corwin+ 1989',
+    'https://heasarc.gsfc.nasa.gov/W3Browse/galaxy-catalog/mcxc.html',
+  ],
+  seti: ['SETI targets', 'Breakthrough Listen Exotica Catalog', 'https://seti.berkeley.edu/exotica'],
   frbs: ['Fast radio bursts', 'CHIME/FRB Catalog 1', 'https://www.chime-frb.ca/catalog'],
   waves: ['Gravitational waves', 'GWOSC', 'https://gwosc.org/'],
   notices: ['Transient reports', 'NASA GCN', 'https://gcn.nasa.gov/circulars'],
 }
 export const topics: Record<string, string> = {
   feed: 'Event feed',
+  grace: 'GraceDB candidates',
   weather: 'Space weather',
   aurora: 'Aurora forecast',
   sky: 'Sky & camera',
@@ -105,6 +126,7 @@ export const topics: Record<string, string> = {
   sent: 'Impact monitoring',
   solar: 'Solar System',
   life: 'Life & SETI',
+  biosignatures: 'Biosignatures',
   universe: 'Cosmic evolution',
   history: 'Mission replay',
   compare: 'Compare',
@@ -123,7 +145,25 @@ export const groups: [string, string[]][] = [
   ],
   [
     'Beyond the Sun',
-    ['universe', 'life', 'worlds', 'stars', 'pulsars', 'ngc', 'notices', 'waves', 'frbs'],
+    [
+      'universe',
+      'life',
+      'biosignatures',
+      'worlds',
+      'stars',
+      'pulsars',
+      'quasars',
+      'clusters',
+      'voids',
+      'filaments',
+      'lensing',
+      'seti',
+      'ngc',
+      'notices',
+      'grace',
+      'waves',
+      'frbs',
+    ],
   ],
 ]
 export const day = 86400000

@@ -5,6 +5,7 @@ import endpoints from './observatory.json'
 const feeds = new Map<string, string>(
   Object.entries(endpoints).filter(([name]) =>
     [
+      'grace',
       'kp',
       'mag',
       'wind',
@@ -18,6 +19,9 @@ const feeds = new Map<string, string>(
       'sent',
       'fire',
       'flare',
+      'socrates',
+      'decays',
+      'biolit',
     ].includes(name),
   ),
 )
@@ -97,6 +101,16 @@ async function read(key: string, url: string) {
     )
     return JSON.stringify(rows)
   }
+  if (key === 'socrates') {
+    if (!raw.includes('NORAD') || !raw.includes('table-socrates.php'))
+      throw Error('SOCRATES unavailable')
+    return raw
+  }
+  if (key === 'decays') {
+    if (!raw.includes('id="tableID"') || !raw.includes('Impending Decays'))
+      throw Error('Decay list unavailable')
+    return raw
+  }
   if (key !== 'dsn') JSON.parse(raw)
   return raw
 }
@@ -114,14 +128,25 @@ export function serveObservatory(server: ViteDevServer | PreviewServer) {
       record = {
         until:
           Date.now() +
-          (['neutrons', 'targets', 'fire', 'sent', 'spots', 'people'].includes(key) ? 3600000 : 300000),
+          (['socrates', 'decays'].includes(key)
+            ? 14400000
+            : ['neutrons', 'targets', 'fire', 'sent', 'spots', 'people', 'biolit'].includes(key)
+              ? 3600000
+              : 300000),
         load: read(key, url),
       }
       cache.set(key, record)
     }
     try {
       const content = await record.load
-      res.setHeader('Content-Type', key === 'dsn' ? 'application/xml' : 'application/json')
+      res.setHeader(
+        'Content-Type',
+        key === 'dsn'
+          ? 'application/xml'
+          : key === 'socrates' || key === 'decays'
+            ? 'text/plain; charset=utf-8'
+            : 'application/json',
+      )
       res.end(content)
     } catch {
       res.statusCode = 503

@@ -26,6 +26,12 @@ export type DataLayerId =
   | 'worlds'
   | 'ngc'
   | 'pulsars'
+  | 'quasars'
+  | 'clusters'
+  | 'voids'
+  | 'filaments'
+  | 'lensing'
+  | 'seti'
   | 'frbs'
   | 'notices'
   | 'landings'
@@ -171,7 +177,7 @@ export const layerCatalog: readonly LayerMeta[] = [
     color: '#c7b8ff',
     summary: 'Milky Way, Andromeda, Whirlpool, Sombrero, Cartwheel, GN-z11',
   },
-  { id: 'stars', label: 'Stellar catalog', group: 'cosmos', color: '#a7ccff', summary: 'HYG stars' },
+  { id: 'stars', label: 'Stellar catalog', group: 'cosmos', color: '#a7ccff', summary: '2.56M AT-HYG stars with Gaia distances' },
   {
     id: 'worlds',
     label: 'Exoplanet hosts',
@@ -191,7 +197,49 @@ export const layerCatalog: readonly LayerMeta[] = [
     label: 'Pulsars',
     group: 'cosmos',
     color: '#f28bff',
-    summary: 'ATNF pulsars & magnetars',
+    summary: '4,503 ATNF pulsars, magnetars & binary pulsars',
+  },
+  {
+    id: 'quasars',
+    label: 'Quasars & AGN',
+    group: 'cosmos',
+    color: '#ffb86b',
+    summary: '1.02M quasars, blazars & AGN from Milliquas v8',
+  },
+  {
+    id: 'lensing',
+    label: 'Lensing mass maps',
+    group: 'cosmos',
+    color: '#ff91cb',
+    summary: '6 Frontier Fields clusters · select to explore dark and ordinary matter',
+  },
+  {
+    id: 'filaments',
+    label: 'Cosmic filaments',
+    group: 'cosmos',
+    color: '#b5abff',
+    summary: '15,421 SDSS DR8 filament spines · select a midpoint to highlight its path',
+  },
+  {
+    id: 'voids',
+    label: 'Cosmic voids',
+    group: 'cosmos',
+    color: '#8ff3de',
+    summary: '1,159 SDSS DR7 void centers · select one for its maximal sphere',
+  },
+  {
+    id: 'clusters',
+    label: 'Galaxy clusters',
+    group: 'cosmos',
+    color: '#ff8e72',
+    summary: 'MCXC X-ray clusters & Abell clusters with measured redshifts',
+  },
+  {
+    id: 'seti',
+    label: 'SETI targets',
+    group: 'cosmos',
+    color: '#7dffd4',
+    summary: 'Breakthrough Listen Exotica Catalog targets',
   },
   {
     id: 'notices',
@@ -285,6 +333,12 @@ export const allDataLayers: DataLayers = {
   worlds: true,
   ngc: true,
   pulsars: true,
+  quasars: true,
+  clusters: true,
+  voids: true,
+  filaments: true,
+  lensing: true,
+  seti: true,
   frbs: true,
   notices: true,
   landings: true,
@@ -317,6 +371,12 @@ export const noDataLayers: DataLayers = {
   worlds: false,
   ngc: false,
   pulsars: false,
+  quasars: false,
+  clusters: false,
+  voids: false,
+  filaments: false,
+  lensing: false,
+  seti: false,
   frbs: false,
   notices: false,
   landings: false,
@@ -353,6 +413,12 @@ export const cosmosOnlyLayers: DataLayers = {
   worlds: true,
   ngc: true,
   pulsars: true,
+  quasars: true,
+  clusters: true,
+  voids: true,
+  filaments: true,
+  lensing: true,
+  seti: true,
   frbs: true,
   notices: true,
 }

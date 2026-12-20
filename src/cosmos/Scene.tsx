@@ -1,9 +1,11 @@
+import { filamentLines } from '../universe/fields'
 import { pointCloud } from '../universe/pointCloud'
 import type { DataLayers } from '../layers'
 import { useNavigation } from '../universe/Navigation'
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import {
   cosmicWorldPosition,
+  voidOutline,
   exoplanetPosition,
   type CosmicObject,
   type Exoplanet,
@@ -372,6 +374,19 @@ function buildCosmicParticles(objects: CosmicObject[]): Float32Array {
           62 + (1 - mixK) * 52,
         )
       }
+    } else if (obj.id === 'neb-hand') {
+      // Illustrative synchrotron filaments extending from the pulsar at the wrist.
+      const fingers = [[-1.15, 1.42], [-0.58, 2.45], [0, 2.85], [0.52, 2.58], [1.04, 2.03]]
+      for (const [x,y] of fingers) {
+        for (let i=0; i<90; i++) {
+          const t=rand()
+          const width=0.08+0.28*Math.sin(Math.PI*t)
+          const a=x*t**1.4 + width*(rand()-0.5)
+          const b=y*t + width*(rand()-0.5)
+          data.push(c[0]+0.88*a+0.47*b, c[1]+0.88*b-0.47*a, c[2]+0.22*Math.sin(t*6+x)+width*(rand()-0.5),
+            0.26+0.55*t, 0.73-0.42*t, 1, 0.28+0.3*rand(), 65+42*rand())
+        }
+      }
     } else if (obj.kind === 'Nebula') {
       const count = 115
       const rad = 2.05
@@ -488,6 +503,8 @@ export function CosmosScene(props: Props) {
     let cachedObjectsRef: CosmicObject[] | null = null
 
     const lineVbo = gl.createBuffer()!
+    let outlineSelection: CosmicObject | undefined
+    let boundary: Float32Array = new Float32Array()
 
     function resize() {
       width = Math.max(1, area.clientWidth)
@@ -550,7 +567,7 @@ export function CosmosScene(props: Props) {
     }
     function end(e: PointerEvent) {
       pointers.delete(e.pointerId)
-      if (!pointers.size) area.classList.remove('dragging')
+      if (!pointers.size) {area.classList.remove('dragging'); dirty = true}
     }
     function wheel(e: WheelEvent) {
       e.preventDefault()
@@ -585,7 +602,7 @@ export function CosmosScene(props: Props) {
 
     function drawLine(
       mode: number,
-      verts: Float32Array,
+      verts: Float32Array | WebGLBuffer,
       count: number,
       vp: Float32Array,
       col: [number, number, number, number],
@@ -594,8 +611,10 @@ export function CosmosScene(props: Props) {
       gl!.useProgram(lineProg.program)
       gl!.uniformMatrix4fv(lineProg.uniform('u_vp'), false, vp)
       gl!.uniform4fv(lineProg.uniform('u_color'), col)
-      gl!.bindBuffer(gl!.ARRAY_BUFFER, lineVbo)
-      gl!.bufferData(gl!.ARRAY_BUFFER, verts.subarray(0, count * 3), gl!.DYNAMIC_DRAW)
+      if(verts instanceof Float32Array){
+        gl!.bindBuffer(gl!.ARRAY_BUFFER, lineVbo)
+        gl!.bufferData(gl!.ARRAY_BUFFER, verts.subarray(0, count * 3), gl!.DYNAMIC_DRAW)
+      } else gl!.bindBuffer(gl!.ARRAY_BUFFER,verts)
       const loc = lineProg.attrib('a_pos')
       gl!.enableVertexAttribArray(loc)
       gl!.vertexAttribPointer(loc, 3, gl!.FLOAT, false, 0, 0)
@@ -786,7 +805,7 @@ export function CosmosScene(props: Props) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, height)
 
-      if (current.mode !== 'map') fields.draw(current.layers, current.scale, undefined, () => {})
+      if (current.mode !== 'map') fields.draw(current.layers, current.scale, undefined, () => {}, () => {})
       // ===================== MODE A: BLACK HOLE RELATIVISTIC CLOSE-UP =====================
       if (current.mode === 'blackhole') {
         const bh = current.active
@@ -999,8 +1018,22 @@ export function CosmosScene(props: Props) {
       // Milky Way spiral galaxy particle backdrop + all visible galaxies & nebulae clouds (additive glow!)
       gl!.blendFunc(gl!.SRC_ALPHA, gl!.ONE)
       if (current.layers.galaxies) drawPoints(mwVbo, mwCount, vp, 1.15)
-      fields.draw(current.layers, current.scale, vp, (vbo, count) => drawPoints(vbo, count, vp, 0.8))
+      const preview = dirty || pointers.size > 0
+      fields.draw(current.layers, current.scale, vp, (vbo, count) => {
+        // A representative subset during pans, with full density on the settled frame.
+        const n = preview && count > 100000 ? Math.ceil(count/32) : count
+        drawPoints(vbo, n, vp, 0.8)
+      }, (vbo,count) => drawLine(gl!.LINES, vbo, count, vp, [0.61,0.54,1,0.34]))
       drawPoints(cosmicVbo, cosmicCount, vp, 1.55)
+      if (current.active !== outlineSelection) {
+        outlineSelection = current.active
+        boundary = current.active.spine ? filamentLines([current.active]) : voidOutline(current.active)
+      }
+      if (boundary.length && current.active.spine && current.layers.filaments) {
+        drawLine(gl!.LINES, boundary, boundary.length / 3, vp, [1, 0.84, 0.44, 1])
+      } else if (boundary.length && !current.active.spine && current.layers.voids) {
+        drawLine(gl!.LINES, boundary, boundary.length / 3, vp, [0.45, 0.96, 0.84, 0.72])
+      }
 
       // Render individual Star System & Black Hole 3D markers + relativistic mini-jets
       const projected: Array<{

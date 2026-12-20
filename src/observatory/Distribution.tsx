@@ -7,14 +7,18 @@ export function Distribution({
   selected,
   pick,
   galaxies,
+  maxZ = 0.1,
+  initial = 0.05,
 }: {
   rows: Datum[]
   selected: Datum
   pick: (r: Datum) => void
   galaxies: boolean
+  maxZ?: number
+  initial?: number
 }) {
   const map = useRef<HTMLCanvasElement>(null)
-  const [limit, change] = useState(0.05)
+  const [limit, change] = useState(initial)
   const points = useMemo(
     () =>
       rows.flatMap((row) => {
@@ -96,9 +100,9 @@ export function Distribution({
           <input
             aria-label="Maximum redshift"
             type="range"
-            min=".005"
-            max=".1"
-            step=".001"
+            min={Math.min(0.001, maxZ / 1000)}
+            max={maxZ}
+            step={maxZ / 500}
             value={limit}
             onChange={(e) => change(+e.target.value)}
           />
@@ -107,7 +111,7 @@ export function Distribution({
       <small>
         {points.length.toLocaleString()}{' '}
         {galaxies
-          ? 'galaxies and groups · angle shows right ascension, radius shows redshift. Sampling gaps can resemble voids.'
+          ? 'galaxies, clusters or quasars · angle shows right ascension, radius shows redshift. Sampling gaps can resemble voids.'
           : 'candidate positions · north up, right ascension increases to the left. Orange marks gamma-ray bursts.'}{' '}
         Select a point to inspect it.
       </small>

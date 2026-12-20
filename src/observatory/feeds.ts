@@ -7,8 +7,9 @@ import { archives, iso, pretty, type Datum } from './catalog.ts'
 export const channels: Record<string, string[]> = {
   targets: ['targets'],
   sun: ['flare', 'flares'],
-  activity: ['gcn', 'flares', 'kp'],
-  feed: ['flares', 'kp', 'flare', 'gcn', 'fire'],
+  grace: ['grace'],
+  activity: ['gcn', 'flares', 'kp', 'grace'],
+  feed: ['flares', 'kp', 'flare', 'gcn', 'fire', 'grace'],
   weather: ['kp', 'neutrons', 'wind', 'mag', 'spots', 'protons', 'sw', 'flares', 'flare'],
   aurora: ['aurora'],
   links: ['dsn', ...(import.meta.env?.VITE_MISSION_REPORTS_URL ? ['telemetry'] : [])],
@@ -16,6 +17,9 @@ export const channels: Record<string, string[]> = {
   sent: ['sent'],
   fire: ['fire'],
   notices: ['gcn'],
+  conjunctions: ['socrates'],
+  traffic: ['decays'],
+  biosignatures: ['biolit'],
 }
 export type Batch = { rows: Datum[]; fallback: string[]; updated: number }
 const loaded = new Map<string, Promise<string>>()
@@ -59,6 +63,213 @@ const source: Record<string, string> = {
   spots: 'Sunspot cycle',
 }
 const utc = (s: string) => (s.endsWith('Z') ? s : s + 'Z')
+function decodeHtml(s: string) {
+  return s
+    .replace(/<\/?[a-zA-Z][^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&mdash;/gi, '—')
+    .replace(/&ndash;/gi, '–')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/<\/?[a-zA-Z][^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+function cells(rowHtml: string) {
+  return Array.from(rowHtml.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi), (m) => m[1])
+}
+function parseUtcStamp(s: string) {
+  const m = s.trim().match(/^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d(?:\.\d+)?)(?:Z|\s*UTC)?$/i)
+  if (!m) return NaN
+  const t = Date.parse(m[1] + 'T' + m[2] + 'Z')
+  return Number.isFinite(t) && iso(t).slice(0, 10) === m[1] ? t : NaN
+}
+function parseSocrates(raw: string): Datum[] {
+  const asOf = raw.match(/Data current as of\s+([^<]+UTC)/i)?.[1]?.trim()
+  const trs = Array.from(raw.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi), (m) => cells(m[1]))
+  const out: Datum[] = []
+  const seen = new Set<string>()
+  for (let i = 0; i < trs.length - 1; i++) {
+    const a = trs[i],
+      b = trs[i + 1]
+    if (a.length < 7 || b.length < 6) continue
+    const cat1 = Number(decodeHtml(a[1])),
+      cat2 = Number(decodeHtml(b[1]))
+    const tca = parseUtcStamp(decodeHtml(a[4]))
+    const rangeKm = Number(decodeHtml(a[5])),
+      relSpeed = Number(decodeHtml(a[6]))
+    const maxProb = Number(decodeHtml(b[4])),
+      dilutionKm = Number(decodeHtml(b[5]))
+    if (
+      !Number.isSafeInteger(cat1) ||
+      !Number.isSafeInteger(cat2) ||
+      cat1 <= 0 ||
+      cat2 <= 0 ||
+      !Number.isFinite(tca) ||
+      !Number.isFinite(rangeKm) ||
+      !Number.isFinite(relSpeed) ||
+      !Number.isFinite(maxProb) ||
+      maxProb < 0 ||
+      maxProb > 1
+    )
+      continue
+    const rawName1 = decodeHtml(a[2]),
+      rawName2 = decodeHtml(b[2])
+    const clean = (n: string) => n.replace(/\s*\[[^\]]+\]\s*$/, '').trim()
+    const name1 = clean(rawName1) || 'NORAD ' + cat1
+    const name2 = clean(rawName2) || 'NORAD ' + cat2
+    const probText =
+      maxProb >= 1
+        ? '100%'
+        : maxProb >= 1e-6
+          ? (maxProb * 100).toPrecision(3) + '%'
+          : maxProb.toExponential(2)
+    let id = 'socrates-' + cat1 + '-' + cat2 + '-' + tca
+    if (seen.has(id)) id += '-' + i
+    seen.add(id)
+    out.push({
+      id,
+      name: name1 + ' × ' + name2,
+      kind: 'SOCRATES screen',
+      quality: 'Forecast',
+      at: iso(tca),
+      separation: rangeKm,
+      speed: relSpeed,
+      target: 'sat:' + cat1 + ':' + cat2,
+      info: [
+        'Max possible probability ' +
+          probText +
+          ' (CelesTrak SOCRATES worst-case GP upper bound, not measured CDM covariance)',
+        rangeKm.toFixed(3) + ' km min range',
+        relSpeed.toFixed(2) + ' km/s relative',
+        Number.isFinite(dilutionKm) ? 'dilution ' + dilutionKm.toFixed(3) + ' km' : '',
+        'NORAD ' + cat1 + ' / ' + cat2,
+        asOf ? 'run ' + asOf : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      url: 'https://celestrak.org/SOCRATES/table-socrates.php?NAME=,&ORDER=MAXPROB&MAX=50',
+    })
+    i++
+  }
+  return out
+}
+function parseDecays(raw: string): Datum[] {
+  const bodyMatch = raw.match(/<table[^>]*id=["']?tableID["']?[^>]*>[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/i)
+  if (!bodyMatch) return []
+  const trs = Array.from(bodyMatch[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi), (m) => cells(m[1]))
+  const out: Datum[] = []
+  const seen = new Set<string>()
+  for (const cols of trs) {
+    if (cols.length < 9) continue
+    const intdes = decodeHtml(cols[0].replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, ''))
+    const norad = Number(decodeHtml(cols[1]))
+    const name = decodeHtml(cols[2].replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, ''))
+    const period = Number(decodeHtml(cols[3]))
+    const apogee = Number(decodeHtml(cols[4]))
+    const perigee = Number(decodeHtml(cols[5]))
+    const kindTag = decodeHtml(cols[6].replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, ''))
+    const ageDays = Number(decodeHtml(cols[7]))
+    const decayRaw = decodeHtml(cols[8])
+    if (!Number.isSafeInteger(norad) || norad <= 0 || !name) continue
+    const decayMs = parseUtcStamp(decayRaw)
+    const id = 'decay-' + norad
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push({
+      id,
+      name: name + ' · NORAD ' + norad,
+      kind: 'Impending decay',
+      quality: 'Forecast',
+      ...(Number.isFinite(decayMs)
+        ? { at: iso(decayMs), reentry: { norad } }
+        : { target: 'sat:' + norad }),
+      info: [
+        Number.isFinite(decayMs)
+          ? 'CelesTrak SGP4 estimated decay (no official TIP uncertainty window)'
+          : 'CelesTrak impending decay watch (decay epoch not converged)',
+        Number.isFinite(apogee) && Number.isFinite(perigee)
+          ? apogee + ' × ' + perigee + ' km'
+          : '',
+        Number.isFinite(period) ? period.toFixed(2) + ' min period' : '',
+        kindTag || '',
+        intdes || '',
+        Number.isFinite(ageDays) ? 'GP age ' + ageDays.toFixed(2) + ' d' : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      url: 'https://celestrak.org/NORAD/elements/estimate-decay.php?CATNR=' + norad,
+    })
+  }
+  return out
+}
+function parseBioLit(data: {
+  resultList?: {
+    result?: {
+      id?: string
+      source?: string
+      pmid?: string
+      doi?: string
+      title?: string
+      authorString?: string
+      journalTitle?: string
+      bookOrReportDetails?: { publisher?: string }
+      pubYear?: string
+      pubType?: string
+      firstPublicationDate?: string
+    }[]
+  }
+}): Datum[] {
+  const list = data?.resultList?.result
+  if (!Array.isArray(list)) return []
+  const seen = new Set<string>()
+  const out: Datum[] = []
+  for (const r of list) {
+    const title = decodeHtml(String(r.title || '')).replace(/\.$/, '')
+    const rawId = r.pmid || r.id || r.doi
+    if (!title || !rawId) continue
+    const id = 'epmc-' + rawId
+    if (seen.has(id)) continue
+    seen.add(id)
+    const preprint = /preprint/i.test(String(r.pubType || '')) || r.source === 'PPR'
+    const venue = r.journalTitle || r.bookOrReportDetails?.publisher || (preprint ? 'Preprint server' : '')
+    const date =
+      typeof r.firstPublicationDate === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.firstPublicationDate)
+        ? r.firstPublicationDate
+        : undefined
+    const authors = r.authorString
+      ? r.authorString.length > 90
+        ? r.authorString.slice(0, 87).trimEnd() + '…'
+        : r.authorString
+      : ''
+    const url = r.doi
+      ? 'https://doi.org/' + encodeURIComponent(r.doi).replace(/%2F/gi, '/')
+      : r.source && r.id
+        ? 'https://europepmc.org/article/' + encodeURIComponent(r.source) + '/' + encodeURIComponent(r.id)
+        : 'https://europepmc.org/'
+    out.push({
+      id,
+      name: title,
+      kind: preprint ? 'Preprint' : 'Peer-reviewed study',
+      quality: preprint ? 'Candidate' : 'Reported',
+      ...(date ? { at: date } : {}),
+      info: [
+        preprint ? 'Preprint (not peer-reviewed)' : 'Peer-reviewed via Europe PMC',
+        venue,
+        !date && r.pubYear ? r.pubYear : '',
+        authors,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      url,
+    })
+  }
+  return out
+}
 function dsn(raw: string): Datum[] {
   const doc = new DOMParser().parseFromString(raw, 'application/xml')
   const result: Datum[] = []
@@ -113,7 +324,53 @@ function dsn(raw: string): Datum[] {
 }
 export function parseChannel(key: string, raw: string): Datum[] {
   if (key === 'dsn') return dsn(raw)
+  if (key === 'socrates') return parseSocrates(raw)
+  if (key === 'decays') return parseDecays(raw)
   const data = JSON.parse(raw)
+  if (key === 'biolit') return parseBioLit(data)
+  if (key === 'grace') {
+    type Report = {
+      superevent_id: string
+      category: string
+      created: string
+      labels: string[]
+      far?: number
+    }
+    const reports: Report[] = data.superevents
+    return reports
+      .flatMap((event): Datum[] => {
+        const id = event.superevent_id
+        if (
+          event.category !== 'Production' ||
+          !/^S\d{6}[a-z]+$/.test(id) ||
+          !Array.isArray(event.labels)
+        )
+          return []
+        const time = typeof event.created === 'string' ? parseUtcStamp(event.created) : NaN
+        if (!Number.isFinite(time)) return []
+        const retracted = event.labels.some((label) => /RETRACT/i.test(label))
+        const low = event.labels.some((label) => label.startsWith('LOW_SIGNIF'))
+        const kind = retracted ? 'Retracted' : low ? 'Low significance' : 'GW candidate'
+        return [
+          {
+            id,
+            name: 'GraceDB ' + id,
+            kind,
+            quality: retracted ? 'Reported' : 'Candidate',
+            at: iso(time),
+            url: 'https://gracedb.ligo.org/superevents/' + id + '/view/',
+            info: retracted
+              ? 'The candidate was retracted.'
+              : 'Gravitational-wave candidate · ' +
+                (low ? 'low significance · ' : '') +
+                (event.far != null && Number.isFinite(event.far) && event.far >= 0
+                  ? 'false alarm rate ' + event.far.toExponential(2) + ' Hz'
+                  : 'false alarm rate unavailable'),
+          },
+        ]
+      })
+      .sort((a, b) => b.at!.localeCompare(a.at!))
+  }
   if (key === 'telemetry') return missionReports(data)
   if (key === 'neutrons') {
     const last = data.at(-1)
@@ -154,15 +411,23 @@ export function parseChannel(key: string, raw: string): Datum[] {
     return data.map((x: { id: string; title: string; at?: string; ra?: number; dec?: number }) => ({
       id: x.id,
       name: 'GCN ' + x.id,
-      kind: /icecube|neutrino/i.test(x.title)
+      kind: /icecube|neutrino|km3net/i.test(x.title)
         ? 'Neutrino'
-        : /GRB/i.test(x.title)
+        : /GRB|gamma-ray burst/i.test(x.title)
           ? 'Gamma-ray burst'
-          : /supernova|SN 20/i.test(x.title)
-            ? 'Supernova'
-            : /ligo|lvc|gw[0-9]/i.test(x.title)
+          : /kilonova|tidal disruption|\bTDE\b|supernova|SN 20/i.test(x.title)
+            ? /kilonova/i.test(x.title)
+              ? 'Kilonova'
+              : /tidal disruption|\bTDE\b/i.test(x.title)
+                ? 'Tidal disruption'
+                : 'Supernova'
+            : /ligo|lvc|gw[0-9]|gravitational|kagra|virgo/i.test(x.title)
               ? 'Gravity'
-              : 'Circular',
+              : /frb|fast radio burst|chime/i.test(x.title)
+                ? 'Fast radio burst'
+                : /magnetar|SGR /i.test(x.title)
+                  ? 'Magnetar'
+                  : 'Circular',
       ra: x.ra,
       dec: x.dec,
       quality: x.ra == null ? 'Reported' : 'Candidate',
@@ -273,7 +538,8 @@ export function parseChannel(key: string, raw: string): Datum[] {
         x.active !== false && (key !== 'protons' || x.energy === '>=10 MeV'),
     )
     .sort(
-      (a: { time_tag: string }, b: { time_tag: string }) => a.time_tag?.localeCompare(b.time_tag) ?? 0,
+      (a: { time_tag: string }, b: { time_tag: string }) =>
+        a.time_tag?.localeCompare(b.time_tag) ?? 0,
     )
   const metrics: Record<string, string[][]> = {
     kp: [['Kp', 'Kp']],
@@ -323,7 +589,8 @@ async function snapshot(key: string) {
 const recent = new Map<string, { time: number; result: Promise<{ rows: Datum[]; saved: boolean }> }>()
 async function channel(key: string, force: boolean) {
   const prev = recent.get(key)
-  if (!force && prev && Date.now() - prev.time < 300000) return prev.result
+  const ttl = key === 'socrates' || key === 'decays' ? 1800000 : 300000
+  if (!force && prev && Date.now() - prev.time < ttl) return prev.result
   const result = (async () => {
     try {
       const url = urls[key as keyof typeof urls]
@@ -333,7 +600,9 @@ async function channel(key: string, force: boolean) {
         : ['/api/observatory/' + key, ...(url && key !== 'flare' ? [url] : [])]) {
         try {
           const res = await fetch(endpoint, { signal: AbortSignal.timeout(8500) })
-          if (res.ok && !res.headers.get('content-type')?.includes('html')) {
+          const allowHtml =
+            endpoint.startsWith('https://') && (key === 'socrates' || key === 'decays')
+          if (res.ok && (allowHtml || !res.headers.get('content-type')?.includes('html'))) {
             raw = await res.text()
             break
           }
@@ -349,8 +618,13 @@ async function channel(key: string, force: boolean) {
   recent.set(key, { time: Date.now(), result })
   return result
 }
-export async function requestBatch(topic: string, force = false, savedOnly = false): Promise<Batch> {
-  const keys = channels[topic] || []
+export async function requestBatch(
+  topic: string,
+  force = false,
+  savedOnly = false,
+  sources?: string[],
+): Promise<Batch> {
+  const keys = (channels[topic] || []).filter((k) => !sources || sources.includes(k))
   const results = await Promise.allSettled(
     keys.map((k) => (savedOnly ? snapshot(k) : channel(k, force))),
   )

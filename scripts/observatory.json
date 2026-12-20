@@ -1,5 +1,18 @@
 {
-  "stars": "https://raw.githubusercontent.com/astronexus/HYG-Database/main/hyg/CURRENT/hygdata_v41.csv",
+  "grace": "https://gracedb.ligo.org/api/superevents/?query=category%3A%20Production&count=20",
+  "voids": "https://zenodo.org/records/5834787/files/VoidFinder-nsa_v1_0_1_main_comoving_maximal.txt",
+  "lens-abell2744": "https://archive.stsci.edu/pub/hlsp/frontier/abell2744/models/diego/v4/hlsp_frontier_model_abell2744_diego_v4_kappa.fits",
+  "lens-abell370": "https://archive.stsci.edu/pub/hlsp/frontier/abell370/models/diego/v4/hlsp_frontier_model_abell370_diego_v4_kappa.fits",
+  "lens-abells1063": "https://archive.stsci.edu/pub/hlsp/frontier/abells1063/models/diego/v4/hlsp_frontier_model_abells1063_diego_v4_kappa.fits",
+  "lens-macs0416": "https://archive.stsci.edu/pub/hlsp/frontier/macs0416/models/diego/v4/hlsp_frontier_model_macs0416_diego_v4_kappa.fits",
+  "lens-macs0717": "https://archive.stsci.edu/pub/hlsp/frontier/macs0717/models/diego/v4/hlsp_frontier_model_macs0717_diego_v4_kappa.fits",
+  "lens-macs1149": "https://archive.stsci.edu/pub/hlsp/frontier/macs1149/models/diego/v4/hlsp_frontier_model_macs1149_diego_v4_kappa.fits",
+  "filaments": "https://www.aai.ee/~elmo/sdss-filaments/dr8_filaments.zip",
+  "athyg": "https://codeberg.org/astronexus/athyg/media/branch/main/data/athyg_40.csv.gz",
+  "milliquas": "https://heasarc.gsfc.nasa.gov/FTP/heasarc/dbase/dump/heasarc_milliquas.tdat.gz",
+  "mcxc": "https://heasarc.gsfc.nasa.gov/FTP/heasarc/dbase/dump/heasarc_mcxc.tdat.gz",
+  "abell": "https://heasarc.gsfc.nasa.gov/FTP/heasarc/dbase/dump/heasarc_abell.tdat.gz",
+  "exotica": "https://seti.berkeley.edu/exotica/BLExoticaCatalog_20E_Sidereal.csv",
   "gals": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/master/database_files/NGC.csv",
   "planets": "https://exoplanetarchive.ipac.caltech.edu/TAP/sync?query=select%20pl_name,hostname,ra,dec,sy_dist,pl_rade,pl_bmasse,pl_orbper,pl_eqt,disc_year,pl_orbsmax,st_teff,st_rad%20from%20pscomppars&format=json",
   "lander": "https://planet4589.org/space/gcat/tsv/cat/landercat.tsv",
@@ -29,5 +42,8 @@
   "flare": "https://api.nasa.gov/DONKI/CME?api_key=DEMO_KEY",
   "dsn": "https://eyes.nasa.gov/dsn/data/dsn.xml",
   "people": "https://corquaid.github.io/international-space-station-APIs/JSON/people-in-space.json",
-  "sw": "https://services.swpc.noaa.gov/json/goes/primary/integral-electrons-1-day.json"
+  "sw": "https://services.swpc.noaa.gov/json/goes/primary/integral-electrons-1-day.json",
+  "socrates": "https://celestrak.org/SOCRATES/table-socrates.php?NAME=,&ORDER=MAXPROB&MAX=50",
+  "decays": "https://celestrak.org/NORAD/elements/table-last.php?SPECIAL=impending",
+  "biolit": "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=TITLE_ABS%3A(biosignature%20OR%20biosignatures)%20AND%20TITLE_ABS%3A(exoplanet%20OR%20exoplanets%20OR%20Mars%20OR%20Venus%20OR%20Europa%20OR%20Enceladus%20OR%20%22K2-18%22)%20SORT_DATE%3Ay&format=json&pageSize=30"
 }

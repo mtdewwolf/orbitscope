@@ -1,3 +1,4 @@
+import {LensingMap} from '../universe/LensingMap'
 import { Drive } from '../universe/Drive'
 import { useEffect, useRef, useState } from 'react'
 import { pretty, type Datum } from './catalog'
@@ -307,10 +308,6 @@ function Grid({ row }: { row: Datum }) {
           ctx.fillRect(x * 20, (17 - y) * 20, 18, 18)
         }),
       )
-    } else if (row.kind === 'Decay estimate') {
-      ctx.fillStyle = '#ffb65e'
-      for (const [lon, lat] of row.series!)
-        ctx.fillRect(((lon + 180) % 360) * 2 - 2, (90 - lat) * 2 - 2, 5, 5)
     } else
       for (const [lon, lat, intensity] of row.series!) {
         if (intensity < 3) continue
@@ -329,6 +326,7 @@ function Grid({ row }: { row: Datum }) {
   )
 }
 export function Plot({ row, time }: { row: Datum; time: number }) {
+  if(row.lens)return <LensingMap key={row.id} lens={row.lens}/>
   if (row.kind === 'Milestone' && (row.name.includes('Fengyun') || row.name.includes('Iridium')))
     return <Model id={row.name.includes('Iridium') ? 'collision' : 'breakup'} time={time} />
   if (row.kind === 'Interactive model') return <Model id={row.id} time={time} />

@@ -1,3 +1,4 @@
+import { parseCdm } from './conjunction.ts'
 import { propagate } from 'satellite.js'
 import { body, type Entry } from '../orbits.ts'
 import { iso, type Datum } from './catalog.ts'
@@ -61,7 +62,8 @@ export function screen(entries: Entry[], start: number, intervals = 30) {
           const estimate = minimum(a, states[j], -15, 15)
           if (estimate.km > 15) continue
           let dt = estimate.seconds,
-            km = Infinity
+            km = Infinity,
+            relativeSpeed = 0
           for (let n = 0; n < 3; n++) {
             const p = at(i, mid + 1000 * dt),
               q = at(j, mid + 1000 * dt)
@@ -69,8 +71,10 @@ export function screen(entries: Entry[], start: number, intervals = 30) {
               km = Infinity
               break
             }
-            const r = sub(p.position, q.position)
+            const r = sub(p.position, q.position),
+              v = sub(p.velocity, q.velocity)
             km = Math.sqrt(dot(r, r))
+            relativeSpeed = Math.sqrt(dot(v, v))
             if (n < 2) dt += minimum(p, q, -15 - dt, 15 - dt).seconds
           }
           if (!(km <= 10)) continue
@@ -79,17 +83,23 @@ export function screen(entries: Entry[], start: number, intervals = 30) {
             id = u.id + '-' + v.id
           const existing = found.get(id)
           if (existing && existing.separation! <= km) continue
+          const band = km <= 1 ? '≤1 km' : km <= 5 ? '1–5 km' : '5–10 km'
           found.set(id, {
             id,
             name: u.name + ' × ' + v.name,
             kind: 'Close approach',
             at: iso(mid + dt * 1000),
             separation: km,
+            speed: relativeSpeed,
             quality: 'Model',
             target: 'sat:' + u.id + ':' + v.id,
             info:
               km.toFixed(3) +
-              ' km modeled minimum · NORAD ' +
+              ' km modeled minimum · ' +
+              band +
+              ' screening band · ~' +
+              relativeSpeed.toFixed(1) +
+              ' km/s relative · NORAD ' +
               u.id +
               ' / ' +
               v.id +
@@ -124,6 +134,7 @@ export function screen(entries: Entry[], start: number, intervals = 30) {
 }
 
 export function importEncounters(text: string): Datum[] {
+  if (/^\s*CCSDS_CDM_VERS\s*=/m.test(text)) return [parseCdm(text)]
   const records = JSON.parse(text)
   return (Array.isArray(records) ? records : [records]).map((x, i) => {
     const ids = [Number(x.SAT_1_ID), Number(x.SAT_2_ID)]
@@ -135,13 +146,13 @@ export function importEncounters(text: string): Datum[] {
       ids[0] === ids[1] ||
       !Number.isFinite(date) ||
       !at.includes('T') ||
-      x.PC == null ||
+      (typeof x.PC !== 'number' && typeof x.PC !== 'string') ||
       String(x.PC).trim() === '' ||
       !(probability >= 0 && probability <= 1)
     )
       throw Error('Invalid encounter at row ' + (i + 1))
     return {
-      id: 'import-' + i,
+      id: 'import-' + ids.join('-') + '-' + date + '-' + i,
       name: 'NORAD ' + ids.join(' × '),
       kind: 'Imported probability',
       quality: 'Reported',

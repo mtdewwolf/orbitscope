@@ -59,7 +59,7 @@ import { webb, webbState } from './solar/webb'
 import { useWebbTrack, WebbPanel } from './solar/WebbPanel'
 import type { Datum } from './observatory/catalog'
 import { monitor, activityMonitor } from './observatory/reminders'
-import { deepSpaceSolarObject, isDeepSpaceId, useDeepSpace } from './solar/deepspace'
+import { deepSpaceSolarObject, deepSpaceIds, isDeepSpaceId, useDeepSpace } from './solar/deepspace'
 import { DeepSpacePanel } from './solar/DeepSpacePanel'
 import { parseCadDate, useNeaRadar, type NeaApproach } from './solar/nea'
 import { loadSolar, type Catalog } from './solar/catalog'
@@ -641,7 +641,7 @@ function App() {
 
   const layerCounts: LayerCounts = useMemo(
     () => ({
-      stars:'119.6k',worlds:'6,488',ngc:'12,271',pulsars:'4,503',frbs:'536',notices:'720',
+      stars:'2.56M',worlds:'6,488',ngc:'12,271',pulsars:'4,503',quasars:'1.02M',clusters:'2,358',voids:'1,159',filaments:'15,421',lensing:'6',seti:'698',frbs:'536',notices:'720',
       starlink: satFieldData.starlinkCount
         ? satFieldData.starlinkCount.toLocaleString('en-US')
         : '11.2K',
@@ -668,7 +668,7 @@ function App() {
         : '1.6M',
       comets: system ? system.comets.length.toLocaleString('en-US') : '4,095',
       jwst: '1',
-      deepspace: deepSpace ? String(deepSpace.missions.length) : '12',
+      deepspace: String(deepSpace?.missions.length ?? deepSpaceIds.size),
       systems: String(cosmicCatalog.filter((c) => c.kind === 'Star system').length),
       nebulae: String(cosmicCatalog.filter((c) => c.kind === 'Nebula').length),
       blackholes: String(cosmicCatalog.filter((c) => c.kind === 'Black hole').length),
@@ -1118,6 +1118,7 @@ function App() {
             mode={cosmosMode}
             setMode={setCosmosMode}
             selectObject={setActiveCosmic}
+            onNavigate={obj=>selectCosmicObject(obj)}
             selectPlanet={setActiveExoplanet}
             onEnterSolar={() => switchFrame('solar')}
             time={time}

@@ -1,3 +1,4 @@
+import {LensingMap} from '../universe/LensingMap'
 import { useMemo, useState, type CSSProperties, type RefObject } from 'react'
 import {
   ArrowLeft,
@@ -27,6 +28,8 @@ import {
   type CosmicScale,
   type Exoplanet,
 } from './catalog'
+import { table } from '../observatory/feeds'
+import { cosmicRecord } from '../universe/fields'
 import { CosmosScene, type CosmosCamera, type CosmosViewMode } from './Scene'
 import type { DataLayers } from '../layers'
 
@@ -38,6 +41,7 @@ type Props = {
   setMode: (mode: CosmosViewMode) => void
   selectObject: (obj: CosmicObject) => void
   selectPlanet: (planet: Exoplanet | null) => void
+  onNavigate: (obj: CosmicObject) => void
   onEnterSolar: () => void
   time: number
   showPaths: boolean
@@ -48,6 +52,7 @@ type Props = {
 }
 
 function layerAllowsCosmic(obj: CosmicObject, layers: DataLayers): boolean {
+  if(obj.archive)return layers[obj.archive]
   switch (obj.kind) {
     case 'Star system':
       return layers.systems
@@ -55,6 +60,9 @@ function layerAllowsCosmic(obj: CosmicObject, layers: DataLayers): boolean {
       return layers.nebulae
     case 'Black hole':
       return layers.blackholes
+    case 'Cosmic filament': return layers.filaments
+    case 'Cosmic void': return layers.voids
+    case 'Active nucleus': return layers.quasars
     case 'Galaxy':
       return layers.galaxies
   }
@@ -132,6 +140,7 @@ export function CosmosDetails({ obj, planet }: { obj: CosmicObject; planet?: Exo
   return (
     <>
       <p>{obj.summary}</p>
+      {obj.lens && <LensingMap key={obj.id} lens={obj.lens}/> }
       <p className="cosmos-fact-box">
         <strong>Cosmic fact:</strong> {obj.fact}
       </p>
@@ -227,6 +236,7 @@ export function CosmosWorkspace({
   setMode,
   selectObject,
   selectPlanet,
+  onNavigate,
   onEnterSolar,
   time,
   showPaths,
@@ -237,6 +247,7 @@ export function CosmosWorkspace({
 }: Props) {
   const [kindFilter, setKindFilter] = useState<'All' | CosmicKind>('All')
   const [scale, setScale] = useState<CosmicScale>('all')
+  const [linkIssue, setLinkIssue]=useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileList, setMobileList] = useState(false)
 
@@ -561,6 +572,17 @@ export function CosmosWorkspace({
             <p>{showingPlanet ? activePlanet.fact : active.fact}</p>
           </button>
 
+          {active.id === 'neb-hand' && (
+            <button className="focus" onClick={async()=>{
+              try{
+                const row=(await table('pulsars')).find(x=>x.id==='J1513-5908')
+                if(!row)throw Error()
+                setLinkIssue(false)
+                onNavigate(cosmicRecord({...row,source:'pulsars'}))
+              }catch{setLinkIssue(true)}
+            }}><Orbit size={16}/>{linkIssue?'Retry pulsar lookup':'View pulsar PSR B1509-58'}</button>
+          )}
+          {active.id==='pulsars/J1513-5908' && <button className="focus" onClick={()=>onNavigate(cosmicCatalog.find(o=>o.id==='neb-hand')!)}><Sparkles size={16}/>View Hand of God</button>}
           {active.id === 'sys-sol' && (
             <button className="focus" onClick={onEnterSolar}>
               <Sun size={16} />

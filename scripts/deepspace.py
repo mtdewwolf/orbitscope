@@ -21,9 +21,9 @@ MISSIONS = [
         'target': 'Interstellar Space',
         'status': 'Active · Interstellar medium',
         'color': '#f9c74f',
-        'start': '2020-01-01',
+        'start': '1977-09-06',
         'stop': '2030-12-31',
-        'step': '30 d',
+        'step': '7 d',
     },
     {
         'id': 'VGR2',
@@ -34,9 +34,9 @@ MISSIONS = [
         'target': 'Interstellar Space',
         'status': 'Active · Interstellar medium',
         'color': '#90e0ef',
-        'start': '2020-01-01',
+        'start': '1977-08-21',
         'stop': '2030-12-31',
-        'step': '30 d',
+        'step': '7 d',
     },
     {
         'id': 'NHOR',
@@ -47,9 +47,9 @@ MISSIONS = [
         'target': 'Kuiper Belt',
         'status': 'Active · Outer Kuiper Belt',
         'color': '#c77dff',
-        'start': '2020-01-01',
+        'start': '2006-01-20',
         'stop': '2030-12-31',
-        'step': '30 d',
+        'step': '5 d',
     },
     {
         'id': 'PSP',
@@ -60,9 +60,9 @@ MISSIONS = [
         'target': 'Solar Corona',
         'status': 'Active · Heliocentric perihelion dives',
         'color': '#ff7b54',
-        'start': '2024-01-01',
+        'start': '2018-08-13',
         'stop': '2029-12-31',
-        'step': '2 d',
+        'step': '1 d',
     },
     {
         'id': 'ECLIP',
@@ -168,6 +168,162 @@ MISSIONS = [
         'stop': '2016-09-30',
         'step': '3 d'
     },
+    {
+        'command': '-77',
+        'id': 'GALI',
+        'name': 'Galileo',
+        'agency': 'NASA / JPL',
+        'target': 'Jupiter and moons',
+        'launched': '1989-10-18',
+        'color': '#f4a261',
+        'status': 'Historical mission · Jupiter orbiter',
+        'start': '1989-10-20',
+        'stop': '2003-09-21',
+        'step': '7 d'
+    },
+    {
+        'command': '-61',
+        'id': 'JUNO',
+        'name': 'Juno',
+        'agency': 'NASA / JPL',
+        'target': 'Jupiter',
+        'launched': '2011-08-05',
+        'color': '#84dcc6',
+        'status': 'Active · Jupiter orbiter',
+        'start': '2011-08-06',
+        'stop': '2026-12-31',
+        'step': '5 d'
+    },
+    {
+        'command': '-236',
+        'id': 'MESS',
+        'name': 'MESSENGER',
+        'agency': 'NASA / JHUAPL / Carnegie',
+        'target': 'Mercury',
+        'launched': '2004-08-03',
+        'color': '#b8c0ff',
+        'status': 'Historical mission · Mercury orbiter',
+        'start': '2004-08-04',
+        'stop': '2015-04-30',
+        'step': '5 d'
+    },
+    {
+        'command': '-203',
+        'id': 'DAWN',
+        'name': 'Dawn',
+        'agency': 'NASA / JPL',
+        'target': 'Vesta and Ceres',
+        'launched': '2007-09-27',
+        'color': '#ffd166',
+        'status': 'Historical mission · Asteroid belt orbiter',
+        'start': '2007-09-28',
+        'stop': '2018-11-01',
+        'step': '5 d'
+    },
+    {
+        'command': '-227',
+        'id': 'KEPL',
+        'name': 'Kepler',
+        'agency': 'NASA / JPL',
+        'target': 'Earth-trailing heliocentric orbit',
+        'launched': '2009-03-07',
+        'color': '#cdb4db',
+        'status': 'Historical mission · Exoplanet survey',
+        'start': '2009-03-08',
+        'stop': '2018-10-30',
+        'step': '5 d'
+    },
+    {
+        'command': '-79',
+        'id': 'SPIT',
+        'name': 'Spitzer',
+        'agency': 'NASA / JPL / Caltech',
+        'target': 'Earth-trailing heliocentric orbit',
+        'launched': '2003-08-25',
+        'color': '#ffafcc',
+        'status': 'Historical mission · Infrared observatory',
+        'start': '2003-08-26',
+        'stop': '2020-01-30',
+        'step': '10 d'
+    },
+    {
+        'command': '-23',
+        'id': 'PION',
+        'name': 'Pioneer 10',
+        'agency': 'NASA / ARC',
+        'target': 'Jupiter and interstellar space',
+        'launched': '1972-03-03',
+        'color': '#f9c74f',
+        'status': 'Historical mission · Outer Solar System',
+        'start': '1972-03-04',
+        'stop': '1990-01-01',
+        'step': '30 d'
+    },
+    {
+        'command': '-24',
+        'id': 'PIO2',
+        'name': 'Pioneer 11',
+        'agency': 'NASA / ARC',
+        'target': 'Jupiter, Saturn and interstellar space',
+        'launched': '1973-04-06',
+        'color': '#90e0ef',
+        'status': 'Historical mission · Outer Solar System',
+        'start': '1973-04-07',
+        'stop': '1990-01-01',
+        'step': '30 d'
+    },
+    {
+        'id': 'DART',
+        'name': 'DART',
+        'command': '-135',
+        'agency': 'NASA / JHUAPL',
+        'launched': '2021-11-24',
+        'target': 'Dimorphos',
+        'status': 'Historical mission · Asteroid deflection',
+        'color': '#f99066',
+        'start': '2021-11-25',
+        'stop': '2022-09-26',
+        'step': '1 d',
+    },
+    {
+        'id': 'STARDUST',
+        'name': 'Stardust',
+        'command': '-29',
+        'agency': 'NASA / JPL',
+        'launched': '1999-02-07',
+        'target': 'Wild 2 and Tempel 1',
+        'status': 'Historical mission · Comet sample return and NExT',
+        'color': '#95eaff',
+        'start': '1999-02-08',
+        'stop': '2011-03-12',
+        'step': '5 d',
+    },
+    {
+        'id': 'HAYABUSA',
+        'name': 'Hayabusa',
+        'command': '-130',
+        'agency': 'JAXA / ISAS',
+        'launched': '2003-05-09',
+        'target': 'Earth return from Itokawa',
+        'status': 'Historical mission · Return leg only',
+        'color': '#d1b2ff',
+        'start': '2009-12-05',
+        'stop': '2010-06-13',
+        'step': '1 d',
+    },
+    {
+        'id': 'ULYSSES',
+        'name': 'Ulysses',
+        'command': '-55',
+        'agency': 'ESA / NASA',
+        'launched': '1990-10-06',
+        'target': 'Solar poles via Jupiter',
+        'status': 'Historical mission · Solar polar orbit',
+        'color': '#ffce77',
+        'start': '1990-10-07',
+        'stop': '2009-06-30',
+        'step': '7 d',
+    },
 ]
 
 JD_UNIX_EPOCH = 2440587.5
@@ -176,7 +332,7 @@ DAY_SEC = 86400.0
 
 
 def fetch_mission(m):
-    file = cache / f"{m['id']}.txt"
+    file = cache / f"{m['id']}-{m['start']}-{m['stop']}-{m['step'].replace(' ', '')}.txt"
     if not file.exists():
         params = dict(
             COMMAND=m['command'],
@@ -282,7 +438,10 @@ existing = {m['id']:m for m in json.loads(gzip.decompress(output.read_bytes()))[
 missions_out = []
 for m in MISSIONS:
     try:
-        res = existing[m['id']] if '--extend' in sys.argv and m['id'] in existing else fetch_mission(m)
+        previous = existing.get(m['id'])
+        requested = (dt.date.fromisoformat(m['start']) - dt.date(1970, 1, 1)).days
+        reuse = '--extend' in sys.argv and previous and previous['startDay'] <= requested
+        res = previous if reuse else fetch_mission(m)
         print(f"{m['id']} ({m['name']}): {len(res['rows'])} rows, startDay={res['startDay']}")
         missions_out.append(res)
     except Exception as e:
@@ -300,6 +459,10 @@ payload = {
 gz_bytes = gzip.compress(json.dumps(payload, separators=(',', ':')).encode(), mtime=0)
 Path('public/solar/deepspace.gz').write_bytes(gz_bytes)
 print(f"Wrote public/solar/deepspace.gz ({len(gz_bytes)} bytes, {len(missions_out)} missions)")
+
+# Keep search, layer classification and trajectory rendering in sync with the archive.
+index = [{k: m[k] for k in ('id', 'name', 'color')} for m in missions_out]
+Path('src/solar/missionIndex.json').write_text(json.dumps(index, indent=2) + '\n')
 
 if '--extend' in sys.argv:
     sys.exit(0)

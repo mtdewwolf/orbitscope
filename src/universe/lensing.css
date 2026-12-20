@@ -1,0 +1,46 @@
+.lens-map {
+  max-width: 355px;
+  margin: 16px auto;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.lens-image {
+  position: relative;
+  margin: 0.6rem 0;
+}
+.lens-image canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  cursor: crosshair;
+}
+.lens-image i {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #10162e;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.lens-scale {
+  height: 7px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #060c23, #36368c, #b341a0, #ff955b, #fffcc6);
+}
+.lens-legend {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 12px;
+}
+.lens-map input {
+  width: 100%;
+  accent-color: #ce9bff;
+}
+.lens-map small {
+  display: block;
+  margin-top: 8px;
+  color: #acbedb;
+}

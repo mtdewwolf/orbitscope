@@ -1,4 +1,4 @@
-import { body, telemetry, type Entry } from '../orbits.ts'
+import { body, type Entry } from '../orbits.ts'
 import { propagate } from 'satellite.js'
 import { iso, day, type Datum } from './catalog.ts'
 export function closest(a: Entry, b: Entry, t: number) {
@@ -50,21 +50,16 @@ export function scan(entries: Entry[], ids: number[], t: number) {
       epoch = Date.parse(entry.EPOCH + 'Z')
     const days = (Math.pow((42241.1 * (1 - e)) / (6378.137 + 120), 1.5) - x) / rate
     if (p > 120 && p < 350 && e < 0.01 && rate > 0 && days > 0 && days < 14) {
-      const sat = body(entry)
-      const series = Array.from({ length: 181 }, (_, i) =>
-        telemetry(sat, epoch + days * day + (i - 90) * 10000),
-      ).flatMap((p) => (p && Number.isFinite(p.lon) ? [[p.lon, p.lat]] : []))
       rows.push({
-        series: series.length ? series : undefined,
+        reentry: { norad: entry.NORAD_CAT_ID },
         name: entry.OBJECT_NAME,
         id: String(entry.NORAD_CAT_ID),
         kind: 'Decay estimate',
         info:
           '120 km crossing if the catalog mean-motion trend persists · epoch ' +
           entry.EPOCH.slice(0, 10) +
-          ' · highly uncertain. Map shows available SGP4 ground track within ±15 min, not an impact forecast.',
+          ' · highly uncertain. Explore how a different crossing time changes the ground track.',
         quality: 'Model',
-        target: 'sat:' + entry.NORAD_CAT_ID,
         at: iso(epoch + days * day),
       })
     }

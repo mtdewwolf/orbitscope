@@ -70,9 +70,22 @@ export function monitor(onDue: (s: string) => void) {
 }
 
 export const activityLabels = {
-  gcn: 'New GCN reports',
+  gcn: 'All GCN reports',
+  supernova: 'Supernovae & tidal disruptions',
+  grb: 'Gamma-ray bursts',
+  gw: 'Gravitational waves · GCN',
+  grace: 'GW candidates · GraceDB',
+  neutrino: 'High-energy neutrinos',
+  frb: 'Fast radio bursts',
   flares: 'Solar flares',
   kp: 'Storm levels (Kp ≥ 5)',
+}
+const gcnKinds: Partial<Record<Activity, string[]>> = {
+  supernova: ['Supernova', 'Kilonova', 'Tidal disruption'],
+  grb: ['Gamma-ray burst'],
+  gw: ['Gravity'],
+  neutrino: ['Neutrino'],
+  frb: ['Fast radio burst'],
 }
 export type Activity = keyof typeof activityLabels
 export function subscriptions(): Activity[] {
@@ -83,6 +96,45 @@ export function subscriptions(): Activity[] {
   } catch {
     return []
   }
+}
+export function evaluateActivityAlerts(
+  keys: Activity[],
+  rows: Datum[],
+  fallback: string[],
+  seen: Map<Activity, string>,
+  now = Date.now(),
+) {
+  const updates: string[] = []
+  const gcnRows = rows.filter((r) => r.source === 'gcn')
+  for (const key of keys) {
+    let row: Datum | undefined
+    if (key === 'kp' || key === 'flares' || key === 'grace') {
+      if (fallback.some((k) => k === key)) continue
+      row = rows.find((r) => {
+        if (r.source !== key) return false
+        if (key === 'grace') {
+          if (r.kind === 'Retracted' || !r.at) return false
+          const at = Date.parse(r.at)
+          return Number.isFinite(at) && at <= now
+        }
+        return true
+      })
+    } else {
+      if (fallback.some((k) => k === 'gcn')) continue
+      const kinds = gcnKinds[key]
+      row = kinds ? gcnRows.find((r) => kinds.includes(r.kind)) : gcnRows[0]
+    }
+    if (!row) continue
+    const current = key === 'kp' || key === 'grace' ? row.at : row.id
+    const previous = seen.get(key)
+    if (!current || (key === 'grace' && previous && current <= previous)) continue
+    seen.set(key, current)
+    if (!previous || previous === current) continue
+    if (key === 'kp' && parseFloat(row.name) < 5) continue
+    if (row.at && (now < Date.parse(row.at) || now - Date.parse(row.at) > 6 * 3600000)) continue
+    updates.push(row.name + (row.source === 'gcn' || key === 'grace' ? ' · ' + row.info : ''))
+  }
+  return updates
 }
 export function activityMonitor(onReport: (s: string) => void) {
   // Android can discard jobs after a force-stop. Restore an existing opt-in on the next launch.
@@ -112,22 +164,15 @@ export function activityMonitor(onReport: (s: string) => void) {
     for (const key of seen.keys()) if (!keys.includes(key)) seen.delete(key)
     if (!keys.length) return
     const { requestBatch } = await import('./feeds')
-    const { rows, fallback } = await requestBatch('activity')
+    const { rows, fallback } = await requestBatch(
+      'activity',
+      false,
+      false,
+      keys.map((k) => (gcnKinds[k] ? 'gcn' : k)),
+    )
     if (!active) return
-    const updates: string[] = []
-    for (const key of keys) {
-      if (fallback.some((k) => k.startsWith(key)) || !subscriptions().includes(key)) continue
-      const row = rows.find((r) => r.source === key)
-      if (!row) continue
-      const current = key === 'kp' ? row.at : row.id
-      const previous = seen.get(key)
-      if (!current) continue
-      seen.set(key, current)
-      if (!previous || previous === current) continue
-      if (key === 'kp' && parseFloat(row.name) < 5) continue
-      if (row.at && Date.now() - Date.parse(row.at) > 6 * 3600000) continue
-      updates.push(row.name + (key === 'gcn' ? ' · ' + row.info : ''))
-    }
+    const currentKeys = keys.filter((k) => subscriptions().includes(k))
+    const updates = evaluateActivityAlerts(currentKeys, rows, fallback, seen, Date.now())
     if (updates.length) onReport(updates.join(' / '))
   }
   const id = setInterval(refresh, 300000)
@@ -154,9 +199,7 @@ export async function backgroundAlerts(keys: Activity[]) {
   localStorage.setItem('observatory.background', String(keys.length > 0))
 }
 function jobSettings(keys: Activity[]) {
-  return {
-    kp: keys.includes('kp'),
-    gcn: keys.includes('gcn'),
-    flares: keys.includes('flares'),
-  }
+  const settings = {} as Record<Activity, boolean>
+  for (const key of Object.keys(activityLabels) as Activity[]) settings[key] = keys.includes(key)
+  return settings
 }

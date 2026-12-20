@@ -1,3 +1,8 @@
+import { biosignatures } from './biosignatures'
+import { fieldTable } from '../universe/search'
+import { EncounterPanel, ReentryPanel } from './TrafficPanels'
+import { encounterExample } from './encounterExample'
+import { importReentries, nearEpoch } from './reentry'
 import { Distribution } from './Distribution'
 import { importEncounters } from './screen'
 import { recordKey, mappable } from '../universe/fields'
@@ -61,12 +66,14 @@ function stored(name: string): Datum[] {
   }
 }
 const context: Record<string, string> = {
+  biosignatures:
+    'Curated target assessments plus automatically refreshed Europe PMC biosignature studies (peer-reviewed articles and non-peer-reviewed preprints). Filter by type or search by molecule, world or author. No entry establishes life.',
   feed: 'Upcoming events and recent reports. Times use UTC. Pass predictions use your saved observer.',
   weather: 'Select a reading for its history. Space weather conditions can change between updates.',
   conjunctions:
-    '15-minute SGP4 scan of the loaded catalog within 10 km. Events may be missed. No covariance data or operational warnings. Import reported probabilities as JSON with SAT_1_ID, SAT_2_ID, TCA (UTC) and PC (0–1).',
+    'CelesTrak SOCRATES top conjunctions (worst-case maximum possible probability from GP data, not measured covariance), a local 15-minute SGP4 scan within 10 km, and CCSDS KVN CDM or JSON probability imports.',
   traffic:
-    '24 h screening of up to 10 tracked objects at one-minute intervals with local refinement. Encounters can be missed. Decay trends are highly uncertain. No collision probabilities or operational guidance.',
+    'CelesTrak impending decay estimates (SGP4 without official uncertainty windows), a 24 h screen of up to 10 tracked objects, and Space-Track TIP JSON imports for published reentry windows.',
   sent: 'JPL Sentry lists possible impact solutions. Probabilities change with new observations. A listing does not predict a confirmed impact.',
   calendar:
     'Calculated for the next 90 days, plus upcoming eclipses, transits and annual shower peaks. Local visibility varies.',
@@ -77,11 +84,24 @@ const context: Record<string, string> = {
     'GCAT includes orbital attempts, research flights and other historical records. Dates may be approximate.',
   decay:
     'Historical reentries and possible disposal orbits above geosynchronous altitude. Altitude alone cannot establish intent.',
+  grace:
+    'Public LIGO–Virgo–KAGRA candidate reports from GraceDB. Times show when each report was created. Candidates can be retracted. See Gravitational waves for the published GWOSC catalog.',
   notices:
     'GCN includes follow-ups and retractions. Mapped positions are unverified candidates extracted from circulars. Check the original report.',
   history:
     'Replay recorded milestones on the timeline. Historical positions outside the orbit data period are approximate.',
   crew: 'Crew roster reported by the People in Space project. Dates refer to launch. The roster may lag crew changes.',
+  quasars:
+    '100,000 brightest quasars, blazars and AGN from Milliquas v8. Distances are approximate comoving distances from redshift in a flat ΛCDM model (H₀ = 70 km/s/Mpc, Ωm = 0.3).',
+  lensing:
+    'Explore dark matter through gravitational lensing. Six Hubble cluster maps show total projected mass inferred from distorted background galaxies.',
+  filaments:
+    'Filaments inferred from galaxy positions in the SDSS DR8 survey. Select a midpoint to highlight its spine. Distances use h = 0.7. Gaps may reflect survey coverage.',
+  voids:
+    'SDSS DR7 underdense regions. Each marker locates the center of a maximal sphere. Select View in 3D to see its radius. Distances assume h = 0.7.',
+  clusters:
+    '1,743 MCXC X-ray-detected clusters plus unique Abell clusters with measured redshifts. Distances are approximate flat ΛCDM comoving distances from redshift.',
+  seti: '698 sidereal targets from the Breakthrough Listen Exotica Catalog, spanning prototypes, superlatives, anomalies and controls. Listing a target does not mean a signal was detected.',
   links: 'Antenna activity comes from DSN Now. Signal delays use the selected simulation date.',
   saved:
     'Saved records are snapshots. Reopen the original section for measurements and schedule changes.',
@@ -95,11 +115,15 @@ const friendly: Record<string, string> = {
   spots: 'sunspots',
   flare: 'CMEs',
   flares: 'flares',
+  grace: 'GraceDB',
   gcn: 'GCN',
   dsn: 'DSN',
   people: 'crew',
   fire: 'fireballs',
   sent: 'Sentry',
+  socrates: 'SOCRATES',
+  decays: 'impending decays',
+  biolit: 'Europe PMC',
 }
 const normalize = (s: string) => s.toLowerCase().replace(/[\s\-_]/g, '')
 const blank: Batch = { rows: [], fallback: [], updated: 0 }
@@ -139,6 +163,7 @@ function Compare({ rows, remove }: { rows: Datum[]; remove: (r: Datum) => void }
   )
 }
 export default function Observatory(p: Props) {
+  const [reports, receiveReports] = useState<Datum[]>([])
   const [imported, receiveEncounters] = useState<Datum[]>([])
   const [topic, change] = useState('feed')
   const [rows, setRows] = useState<Datum[]>([]),
@@ -412,7 +437,8 @@ export default function Observatory(p: Props) {
         ...recent.slice(4),
       ]
     }
-    if (topic === 'conjunctions') return [...imported, ...rows]
+    if (topic === 'traffic') return [...reports, ...batch.rows, ...rows]
+    if (topic === 'conjunctions') return [...imported, ...batch.rows, ...rows]
     if (topic === 'weather') return [...batch.rows, ...fieldGuide]
     if (topic === 'links')
       return [...batch.rows, ...solar.filter((r) => r.kind === 'Spacecraft'), ...infrastructure]
@@ -439,6 +465,7 @@ export default function Observatory(p: Props) {
         ...rows,
       ]
     if (topic === 'solar') return solar
+    if (topic === 'biosignatures') return [...biosignatures, ...batch.rows]
     if (topic === 'life') return life
     if (topic === 'universe') return universe
     if (topic === 'saved') return watch
@@ -450,7 +477,7 @@ export default function Observatory(p: Props) {
       ]
     }
     return batch.rows.length ? batch.rows : rows
-  }, [topic, p.deep, batch, imported, rows, watch, p.launch, p.nea, solar, min, passes])
+  }, [topic, p.deep, batch, reports, imported, rows, watch, p.launch, p.nea, solar, min, passes])
   const kinds = useMemo(() => ['All', ...new Set(records.map((x) => x.kind))], [records])
   const matches = useMemo(() => {
     const q = normalize(query)
@@ -458,7 +485,16 @@ export default function Observatory(p: Props) {
       (x) =>
         (kind === 'All' || x.kind === kind) &&
         (!year || x.at?.startsWith(year)) &&
-        (!q || normalize([x.name, x.info, x.kind, x.id].join(' ')).includes(q)),
+        (!q ||
+          normalize(
+            [
+              x.name,
+              x.info,
+              x.kind,
+              x.id,
+              x.studies?.map((s) => [s.year, s.instrument, s.result].join(' ')).join(' '),
+            ].join(' '),
+          ).includes(q)),
     )
   }, [records, kind, query, year])
   const row = (selected && matches.find((x) => identity(x) === identity(selected))) || matches[0]
@@ -655,31 +691,62 @@ export default function Observatory(p: Props) {
                     : ''}
                 </div>
               )}
-              {topic === 'conjunctions' && (
+              {(topic === 'conjunctions' || topic === 'traffic') && (
                 <div className="obs-actions">
                   <label>
-                    Import probabilities{' '}
+                    {topic === 'traffic' ? 'Import TIP reports ' : 'Import CDM or JSON '}
                     <input
-                      aria-label="Import encounters"
+                      aria-label={topic === 'traffic' ? 'Import reentries' : 'Import encounters'}
                       type="file"
-                      accept=".json"
+                      accept={topic === 'traffic' ? '.json' : '.json,.cdm,.kvn,.txt'}
                       onChange={async (e) => {
                         const file = e.target.files?.[0]
                         if (!file) return
+                        e.target.value = ''
                         try {
-                          receiveEncounters(importEncounters(await file.text()))
+                          const data = await file.text()
+                          const list =
+                            topic === 'traffic' ? importReentries(data) : importEncounters(data)
+                          if (!list.length) throw Error('No records found')
+                          if (topic === 'traffic') receiveReports(list)
+                          else receiveEncounters(list)
                           warn('')
-                          choose(undefined)
                           filter('All')
                           search('')
+                          setYear('')
+                          pick(list[0])
                         } catch (error) {
                           warn(String(error))
                         }
                       }}
                     />
                   </label>
-                  {imported.length > 0 && (
-                    <button onClick={() => receiveEncounters([])}>Clear file</button>
+                  {topic === 'conjunctions' && (
+                    <button
+                      onClick={() => {
+                        const sample = encounterExample()
+                        receiveEncounters([sample, ...imported.filter((x) => x.id !== sample.id)])
+                        filter('All')
+                        search('')
+                        warn('')
+                        pick(sample)
+                      }}
+                    >
+                      Try NASA example
+                    </button>
+                  )}
+                  {(topic === 'traffic' ? reports : imported).length > 0 && (
+                    <button
+                      onClick={() => {
+                        if (topic === 'traffic') receiveReports([])
+                        else receiveEncounters([])
+                        choose(undefined)
+                        filter('All')
+                        warn('')
+                      }}
+                    >
+                      Clear imports
+                    </button>
                   )}
                 </div>
               )}
@@ -840,6 +907,31 @@ export default function Observatory(p: Props) {
                       </small>
                     )}
                     <p>{row.info}</p>
+                    {row.studies?.map((study) => (
+                      <div className="obs-study" key={study.url}>
+                        <a href={study.url} target="_blank" rel="noreferrer">
+                          {study.year} · {study.instrument} <ArrowUpRight size={14} />
+                        </a>
+                        <p>{study.result}</p>
+                      </div>
+                    ))}
+                    {row.encounter && (
+                      <EncounterPanel
+                        key={identity(row) + JSON.stringify(row.encounter)}
+                        data={row.encounter}
+                      />
+                    )}
+                    {row.reentry && (
+                      <ReentryPanel
+                        key={identity(row) + time + row.reentry.windowMinutes}
+                        data={row.reentry}
+                        center={time}
+                        entry={p.catalog.get(row.reentry.norad)}
+                        open={(at) =>
+                          p.open({ ...tagged(row), target: 'sat:' + row.reentry!.norad }, at)
+                        }
+                      />
+                    )}
                     {position >= 0 && timeline.length > 1 && (
                       <div className="obs-replay">
                         <div className="obs-actions">
@@ -867,10 +959,12 @@ export default function Observatory(p: Props) {
                         />
                       </div>
                     )}
-                    {(topic === 'ngc' || topic === 'notices') && (
+                    {['ngc', 'notices', 'quasars', 'clusters'].includes(topic) && (
                       <Distribution
                         key={topic}
-                        galaxies={topic === 'ngc'}
+                        galaxies={topic !== 'notices'}
+                        maxZ={topic === 'quasars' ? 7 : topic === 'clusters' ? 1 : 0.1}
+                        initial={topic === 'quasars' ? 0.5 : topic === 'clusters' ? 0.2 : 0.05}
                         rows={matches}
                         selected={row}
                         pick={pick}
@@ -917,11 +1011,28 @@ export default function Observatory(p: Props) {
                           ['Mars', 'Moon'].includes(row.kind) &&
                           row.lat != null &&
                           row.lon != null) ||
-                        row.target ||
+                        (row.target &&
+                          (!row.encounter ||
+                            row.target
+                              .split(':')
+                              .slice(1)
+                              .every((id) => nearEpoch(p.catalog.get(+id), time)))) ||
                         (row.lat != null && row.lon != null && source !== 'landers')) && (
                         <button
                           className="obs-primary"
-                          onClick={() =>
+                          onClick={async () => {
+                            if (row.target?.startsWith('worlds:')) {
+                              try {
+                                const world = (await fieldTable('worlds')).find(
+                                  (x) => x.id === row.target!.slice(7),
+                                )
+                                if (!world) throw Error()
+                                p.open({ ...world, source: 'worlds' })
+                              } catch {
+                                say('Planet archive unavailable. Try again later.')
+                              }
+                              return
+                            }
                             p.open(
                               {
                                 ...tagged(row),
@@ -937,7 +1048,7 @@ export default function Observatory(p: Props) {
                                 ? time
                                 : undefined,
                             )
-                          }
+                          }}
                         >
                           <Orbit />
                           View in 3D
@@ -954,7 +1065,7 @@ export default function Observatory(p: Props) {
                           Sky position
                         </button>
                       )}
-                      {Number.isFinite(time) && (
+                      {Number.isFinite(time) && !row.encounter && !row.reentry && (
                         <button onClick={() => p.open(tagged(row), time)}>
                           <Clock3 />
                           Jump to time

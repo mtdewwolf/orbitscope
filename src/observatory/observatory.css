@@ -479,3 +479,37 @@ dialog.obs {
     font-size: 16px;
   }
 }
+.obs-risk-values {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}
+.obs-risk-values span {
+  flex: 1 1 120px;
+}
+.obs-risk-values strong {
+  display: block;
+  color: var(--accent);
+  font-size: 1.15rem;
+}
+.obs-blue {
+  color: #58f1ff;
+}
+.obs-orange {
+  color: #ffb65e;
+}
+.obs-model select {
+  margin-left: 0.5rem;
+}
+.obs-actions input[type='file'] {
+  max-width: min(100%, 228px);
+}
+.obs-study {
+  border-left: 2px solid #317ea1;
+  padding: 4px 0 2px 14px;
+  margin: 0 0 6px 3px;
+}
+.obs-study p {
+  margin: 4px 0;
+}
