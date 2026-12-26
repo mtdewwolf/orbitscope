@@ -117,24 +117,37 @@ export function cosmicRecord(row: Datum, system?: Datum[]): CosmicObject {
     sourceUrl: row.url || archives[key]?.[2] || 'https://heasarc.gsfc.nasa.gov/',
   }
 }
+function inScale(ly: number | undefined, scale: CosmicScale) {
+  if (scale === 'all') return true
+  if (!ly) return false
+  if (scale === 'local') return ly <= 2000
+  return scale === 'milkyway' ? ly <= 100000 : ly >= 100000
+}
+
 export function compactFieldData(
   catalog: CompactCatalog,
   key: 'stars' | 'quasars',
   scale: CosmicScale,
 ) {
   const hex = parseInt(fieldColors[key].slice(1), 16)
-  const packed = new Float32Array(catalog.count * 8)
-  const lookup = new Uint32Array(catalog.count)
+  const red = (hex >> 16) / 255
+  const green = ((hex >> 8) & 255) / 255
+  const blue = (hex & 255) / 255
+  // Workers transfer whole buffers. Count first to avoid keeping a full-size scratch copy.
+  let size = catalog.count
+  if (scale !== 'all') {
+    size = 0
+    for (let i = 0; i < catalog.count; i++) if (inScale(catalog.ly[i], scale)) size++
+  }
+  const vertices = new Float32Array(size * 8)
+  const lookup = new Uint32Array(size)
+  if (!size) return { vertices, lookup }
   let count = 0
   // Distribute the moving-camera preview over the whole sky despite the source sort order.
   for (let phase = 0; phase < 32; phase++)
     for (let i = phase; i < catalog.count; i += 32) {
       const ly = catalog.ly[i]
-      if (
-        scale !== 'all' &&
-        (!ly || (scale === 'local' ? ly > 2000 : scale === 'milkyway' ? ly > 100000 : ly < 100000))
-      )
-        continue
+      if (!inScale(ly, scale)) continue
       const pos = cosmicWorldPosition({
         raDeg: catalog.ra[i],
         decDeg: catalog.dec[i],
@@ -142,19 +155,18 @@ export function compactFieldData(
         directionOnly: !ly,
       })
       const m = catalog.mag[i] === -32768 ? 9 : catalog.mag[i] / 100
-      const alpha =
-        key === 'stars' ? Math.max(0.135, 0.62 - m * 0.052) : key === 'quasars' ? 0.78 : 0.85
-      const size = key === 'stars' ? Math.max(32, 195 - 18 * m) : 235
-      packed.set(
-        [...pos, (hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255, alpha, size],
-        count * 8,
-      )
-      lookup[count] = i
-      count++
+      const offset = count * 8
+      vertices[offset] = pos[0]
+      vertices[offset + 1] = pos[1]
+      vertices[offset + 2] = pos[2]
+      vertices[offset + 3] = red
+      vertices[offset + 4] = green
+      vertices[offset + 5] = blue
+      vertices[offset + 6] = key === 'stars' ? Math.max(0.135, 0.62 - m * 0.052) : 0.78
+      vertices[offset + 7] = key === 'stars' ? Math.max(32, 195 - 18 * m) : 235
+      lookup[count++] = i
     }
-  return count === catalog.count
-    ? { vertices: packed, lookup }
-    : { vertices: packed.slice(0, count * 8), lookup: lookup.slice(0, count) }
+  return { vertices, lookup }
 }
 export function fieldData(rows: Datum[], key: FieldKey, scale: CosmicScale) {
   const hex = parseInt(fieldColors[key].slice(1), 16)
@@ -162,13 +174,7 @@ export function fieldData(rows: Datum[], key: FieldKey, scale: CosmicScale) {
   const indices: number[] = []
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]
-    if (!mappable(r)) continue
-    if (
-      scale !== 'all' &&
-      (!r.ly ||
-        (scale === 'local' ? r.ly > 2000 : scale === 'milkyway' ? r.ly > 100000 : r.ly < 100000))
-    )
-      continue
+    if (!mappable(r) || !inScale(r.ly, scale)) continue
     const pos = cosmicWorldPosition({
       raDeg: r.ra!,
       decDeg: r.dec!,
