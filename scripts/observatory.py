@@ -7,6 +7,7 @@ import struct
 import csv
 import datetime as dt
 import gzip
+import heapq
 import json
 import math
 from pathlib import Path
@@ -398,6 +399,8 @@ compact_pack(
     star_names_path,
     star_info_path,
 )
+# Drop the large table and columns before building the next archives.
+del stars, star_ra, star_dec, star_ly, star_mag, star_kind, star_id
 pulsars = []
 with tarfile.open(cache / "atnf") as tar:
     db = tar.extractfile("psrcat_tar/psrcat.db").read().decode(errors="replace")
@@ -540,7 +543,6 @@ with tarfile.open(cache / "notices.tar.gz", "r|gz") as tar:
 pack("notices", sorted(news, key=lambda x: x["at"], reverse=True))
 
 # Quasars & AGN: full Milliquas v8 compact field plus brightest 100,000 Observatory rows.
-quasars = []
 # HEASARC Broad_Type. R, X and 2 alone are associations, not confirmed AGN.
 quasar_types = {"Q": "Quasar", "B": "Blazar", "K": "Type II quasar", "A": "AGN", "N": "Type II AGN"}
 quasar_kinds = [*quasar_types.values(), "QSO candidate"]
@@ -548,9 +550,10 @@ quasar_ra, quasar_dec = array.array("f"), array.array("f")
 quasar_z, quasar_ly = array.array("f"), array.array("f")
 quasar_mag, quasar_kind = array.array("h"), array.array("B")
 quasar_names_path, quasar_info_path = cache / "quasar-names.txt", cache / "quasar-info.txt"
-with open(quasar_names_path, "w", encoding="utf-8") as names_file, open(
-    quasar_info_path, "w", encoding="utf-8"
-) as info_file:
+
+
+def quasar_rows(names_file, info_file):
+    """Write every compact row and yield eligible Observatory candidates in source order."""
     for x in tdat("milliquas"):
         ra, dec, z = num(x.get("ra")), num(x.get("dec")), num(x.get("redshift"))
         if ra is None or dec is None:
@@ -579,21 +582,28 @@ with open(quasar_names_path, "w", encoding="utf-8") as names_file, open(
         info_file.write(info.replace("\n", " ") + "\n")
         if mag is None or ly is None:
             continue
-        quasars.append(
-            item(
-                "q-" + name,
-                name,
-                kind,
-                info,
-                ra=round(ra, 5),
-                dec=round(dec, 5),
-                redshift=round(z, 4),
-                mag=round(mag, 2),
-                ly=ly,
-            )
+        yield item(
+            "q-" + name,
+            name,
+            kind,
+            info,
+            ra=round(ra, 5),
+            dec=round(dec, 5),
+            redshift=round(z, 4),
+            mag=round(mag, 2),
+            ly=ly,
         )
-quasars.sort(key=lambda x: (x.get("mag", 30), x["name"]))
-pack("quasars", quasars[:100000])
+
+
+with open(quasar_names_path, "w", encoding="utf-8") as names_file, open(
+    quasar_info_path, "w", encoding="utf-8"
+) as info_file:
+    # nsmallest preserves source order on ties and consumes the entire stream.
+    brightest = heapq.nsmallest(
+        100000, quasar_rows(names_file, info_file), key=lambda x: (x["mag"], x["name"])
+    )
+pack("quasars", brightest)
+del brightest
 compact_pack(
     "quasarfield",
     len(quasar_ra),
@@ -609,6 +619,7 @@ compact_pack(
     quasar_names_path,
     quasar_info_path,
 )
+del quasar_ra, quasar_dec, quasar_z, quasar_ly, quasar_mag, quasar_kind
 
 # Galaxy clusters: MCXC X-ray clusters plus unique Abell clusters with measured redshifts.
 clusters = []
