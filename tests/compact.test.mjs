@@ -142,3 +142,32 @@ test('six Hubble Frontier Fields map pins resolve to finite north-up convergence
     assert.ok(obj.lens.arcmin > 3 && obj.lens.arcmin < 5)
   }
 })
+
+test('compact scale filters keep the preview order and transfer only matching vertices', () => {
+  const count = 35
+  const field = {
+    count,
+    ra: Float32Array.from({ length: count }, (_, i) => i),
+    dec: new Float32Array(count),
+    mag: new Int16Array(count).fill(-32768),
+    ly: Float32Array.from({ length: count }, (_, i) => [0, 2000, 100000, 100001][i % 4]),
+  }
+  for (const key of ['stars', 'quasars']) {
+    const all = compactFieldData(field, key, 'all')
+    assert.deepEqual([...all.lookup.slice(0, 6)], [0, 32, 1, 33, 2, 34])
+    for (const [scale, distances] of Object.entries({
+      local: [2000],
+      milkyway: [2000, 100000],
+      extragalactic: [100000, 100001],
+    })) {
+      const { lookup, vertices } = compactFieldData(field, key, scale)
+      const indices = [...all.lookup.keys()].filter((i) => distances.includes(field.ly[all.lookup[i]]))
+      assert.deepEqual([...lookup], indices.map((i) => all.lookup[i]))
+      assert.deepEqual([...vertices], indices.flatMap((i) => [...all.vertices.slice(i * 8, i * 8 + 8)]))
+      assert.equal(vertices.buffer.byteLength, indices.length * 32)
+      assert.equal(lookup.buffer.byteLength, indices.length * 4)
+    }
+  }
+  field.ly.fill(0)
+  assert.equal(compactFieldData(field, 'stars', 'local').vertices.length, 0)
+})
