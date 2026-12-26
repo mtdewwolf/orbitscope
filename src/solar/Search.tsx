@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useMemo, type RefObject } from 'react'
 import { Search, X, ChevronRight, Orbit, Moon, Sun, Waypoints } from 'lucide-react'
 import { webb, matchesWebb } from './webb'
+import { releaseIdleIndex } from './idleIndex'
 import { resolveObject, type Catalog } from './catalog'
 import type { ObjectInfo, SolarObject } from './dynamics'
 
@@ -29,9 +30,14 @@ export function SolarSearch({ catalog, open, show, close, input, select }: Props
   const key = JSON.stringify([category, query, limit])
   const busy = open && minorSearch && response?.key !== key
   const remote = response?.key === key ? response.items : undefined
+  const usingIndex = !!catalog && open && minorSearch
+  useEffect(() => {
+    if (!usingIndex) return releaseIdleIndex(worker)
+  }, [usingIndex])
   useEffect(
     () => () => {
       worker.current?.terminate()
+      worker.current = null
     },
     [],
   )
