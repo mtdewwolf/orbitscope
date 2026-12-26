@@ -15,11 +15,35 @@ const load = (key) => read('observatory/' + key)
 const location = { label: 'Dallas', lat: 32.78, lon: -96.8 }
 const epoch = Date.parse('2024-04-01T00:00:00Z')
 
+// Run catalog-specific assertions while each large archive is already decoded.
+const checkCatalog = {
+  stars(rows) {
+    assert.ok(rows.length > 300000)
+    assert.ok(rows.some((x) => x.name === 'Sirius' && x.ly > 8 && x.ly < 9))
+  },
+  quasars(rows) {
+    assert.equal(rows.length, 100000)
+    assert.ok(rows.every((x) => x.redshift > 0 && x.ly > 1e6))
+  },
+  clusters(rows) {
+    assert.ok(rows.length > 2000)
+    assert.ok(rows.every((x) => x.kind === 'Galaxy cluster' && x.redshift > 0 && x.ly > 1e5))
+  },
+  seti(rows) {
+    assert.equal(rows.length, 698)
+    assert.ok(
+      rows.every((x) => x.kind === 'SETI target' && x.url === 'https://seti.berkeley.edu/exotica'),
+    )
+  },
+}
+
 test('observatory navigation covers every section and archives have stable unique identifiers', () => {
   assert.deepEqual(groups.flatMap((g) => g[1]).sort(), Object.keys(topics).sort())
+  for (const key of Object.keys(checkCatalog)) assert.ok(Object.hasOwn(archives, key), key)
   for (const key of Object.keys(archives)) {
     const rows = load(key)
     assert.ok(rows.length, key)
+    checkCatalog[key]?.(rows)
     if (key.startsWith('rover')) {
       assert.ok(rows.length > 500)
       assert.ok(
@@ -108,6 +132,8 @@ test('saved weather, spaceflight and impact feeds decode into usable records', (
   ]) {
     const rows = parseChannel(key, load(key))
     assert.ok(rows.length > 0, key)
+    if (key === 'wind') assert.equal(rows.length, 2)
+    if (key === 'aurora') assert.ok(rows[0].series.length >= 64000)
     assert.ok(
       rows.every(
         (x) =>
@@ -117,8 +143,6 @@ test('saved weather, spaceflight and impact feeds decode into usable records', (
     )
     assert.equal(new Set(rows.map((x) => x.id)).size, rows.length, key)
   }
-  assert.equal(parseChannel('wind', load('wind')).length, 2)
-  assert.ok(parseChannel('aurora', load('aurora'))[0].series.length >= 64000)
   assert.equal(
     parseChannel('fire', JSON.stringify({ data: [['2020-01-01 01:02:03', 1, 2, 3, 'S', 4, 'W']] }))[0]
       .lon,
@@ -126,21 +150,7 @@ test('saved weather, spaceflight and impact feeds decode into usable records', (
   )
 })
 
-test('deep-sky catalogs add stars, quasars, clusters and SETI targets with real distances', () => {
-  const stars = load('stars')
-  const quasars = load('quasars')
-  const clusters = load('clusters')
-  const seti = load('seti')
-  assert.ok(stars.length > 300000)
-  assert.equal(quasars.length, 100000)
-  assert.ok(clusters.length > 2000)
-  assert.equal(seti.length, 698)
-  assert.ok(stars.some((x) => x.name === 'Sirius' && x.ly > 8 && x.ly < 9))
-  assert.ok(quasars.every((x) => x.redshift > 0 && x.ly > 1e6))
-  assert.ok(clusters.every((x) => x.kind === 'Galaxy cluster' && x.redshift > 0 && x.ly > 1e5))
-  assert.ok(
-    seti.every((x) => x.kind === 'SETI target' && x.url === 'https://seti.berkeley.edu/exotica'),
-  )
+test('GCN circulars distinguish transient event types', () => {
   const kinds = parseChannel(
     'gcn',
     JSON.stringify([
