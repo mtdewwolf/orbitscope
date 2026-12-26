@@ -25,6 +25,7 @@ import {
   type Track,
 } from './orbits'
 import { ObjectIcon } from './ObjectIcon'
+import { releaseIdleIndex } from './solar/idleIndex'
 import { resolveObject, type Catalog } from './solar/catalog'
 import type { ObjectInfo, SolarObject } from './solar/dynamics'
 import { matchesWebb, webb } from './solar/webb'
@@ -142,9 +143,14 @@ export function UnifiedSearch({
     return ()=>{window.clearTimeout(timer); cancel?.()}
   },[searchDeep,query])
 
+  const usingIndex = !!solarCatalog && open && minorSearch
+  useEffect(() => {
+    if (!usingIndex) return releaseIdleIndex(worker)
+  }, [usingIndex])
   useEffect(
     () => () => {
       worker.current?.terminate()
+      worker.current = null
     },
     [],
   )
