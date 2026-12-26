@@ -82,20 +82,26 @@ test('comet history uses dated observations, including ancient dates and interst
 
 test('minor planet records stay aligned with the search index across every block', () => {
   assert.equal(discoveries.chunk, planets.chunk)
-  const names = read('solar/names').split('\n')
+  // Walk the text alongside the blocks without retaining 1.6 million name strings.
+  const names = read('solar/names')
+  let offset = 0
   let matched = 0
-  for (let start = 0; start < names.length; start += planets.chunk) {
+  for (let start = 0; start < planets.minorCount; start += planets.chunk) {
     const lines = read('history/' + start / planets.chunk).split('\n')
-    assert.equal(lines.length, Math.min(planets.chunk, names.length - start))
+    assert.equal(lines.length, Math.min(planets.chunk, planets.minorCount - start))
     for (const [i, line] of lines.entries()) {
+      const index = start + i
+      const end = names.indexOf('\n', offset)
+      assert.equal(end === -1, index === planets.minorCount - 1, 'name count mismatch')
+      const name = names.slice(offset, end === -1 ? names.length : end)
+      offset = end + 1
       if (!line) continue
       matched++
-      const index = start + i
       if (index < planets.numbered) assert.ok(line.startsWith('|'))
-      else assert.ok(line.startsWith(names[index] + '|'), names[index])
+      else assert.ok(line.startsWith(name + '|'), name)
     }
   }
-  assert.ok(matched > 0.999 * names.length)
+  assert.ok(matched > 0.999 * planets.minorCount)
   const ceres = planets.map.get('a1')
   const first = read('history/0').split('\n')[0]
   assert.equal(minorHistory(ceres, first).events[0][0], '1801')
