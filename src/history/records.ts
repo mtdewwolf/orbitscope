@@ -52,17 +52,19 @@ const sites: Record<string, string> = {
   SVOBO: 'Svobodnyy, Russia',
   KYMSC: 'Kapustin Yar, Russia',
 }
-const fmt = (n: number) => n.toLocaleString('en-US', { maximumSignificantDigits: 3 })
+const fmt = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 }).format
+const dateOptions: Intl.DateTimeFormatOptions = {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+}
+const modernDate = new Intl.DateTimeFormat('en-US', dateOptions)
+const ancientDate = new Intl.DateTimeFormat('en-US', { ...dateOptions, era: 'short' })
 function date(iso: string) {
   const d = new Date(iso)
   if (!Number.isFinite(d.getTime())) return iso
-  return d.toLocaleDateString('en-US', {
-    timeZone: 'UTC',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    era: d.getUTCFullYear() <= 0 ? 'short' : undefined,
-  })
+  return (d.getUTCFullYear() <= 0 ? ancientDate : modernDate).format(d)
 }
 function jplDate(t: number) {
   return date(new Date((t + 10957.5) * day).toISOString())
