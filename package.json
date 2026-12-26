@@ -6,13 +6,16 @@
   "scripts": {
     "dev": "vite",
     "catalog:resume": "node --experimental-strip-types scripts/resume-catalog.mjs",
-    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:files": "node --experimental-strip-types --test",
+    "android:check": "npm run android:sync && cd android && ./gradlew :app:assembleDebug :app:lintDebug",
     "android:sync": "npm run build && npx cap sync android && node scripts/android-prepare.mjs",
-    "android:debug": "npm run android:sync && cd android && ./gradlew assembleDebug",
-    "android:release": "npm run android:sync && cd android && ./gradlew assembleRelease",
-    "android:bundle": "npm run android:sync && cd android && ./gradlew bundleRelease"
+    "android:debug": "npm run android:sync && cd android && ./gradlew :app:assembleDebug",
+    "android:release": "npm run android:sync && cd android && ./gradlew :app:assembleRelease",
+    "android:bundle": "npm run android:sync && cd android && ./gradlew :app:bundleRelease"
   },
   "dependencies": {
     "@capacitor/core": "^9.2.0",

@@ -13,12 +13,15 @@ npm run dev
 
 Run `npm test` for the orbital, layer, history, launch, and `cesium-rs` WebAssembly checks. Use `npm run build` for the static site and `npm run preview` to serve the production build locally. Deploy the contents of `dist` at the site root.
 
+For a shorter feedback loop, run `npm run test:files -- tests/traffic.test.mjs` with one or more relevant test files. Use `npm run typecheck` to check TypeScript without rebuilding the bundle. TypeScript stores its incremental cache under `node_modules/.cache/`.
+
 ## Android & CI / Release
 
 OrbitScope packages for Android (`io.github.mtdewwolf.orbitscope`) using Capacitor:
 
 ```sh
 npm run android:sync     # build web bundle and sync assets into android/
+npm run android:check    # build and sync once, then build debug APK and lint the app
 npm run android:debug    # build debug APK (requires JDK 21 & Android SDK)
 npm run android:release  # build release APK
 npm run android:bundle   # build Play Store AAB
