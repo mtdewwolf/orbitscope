@@ -155,6 +155,7 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: OrbitScope-v${{ steps.version.outputs.name }}-android
+          compression-level: 0
           path: release-artifacts/
           retention-days: 30
 

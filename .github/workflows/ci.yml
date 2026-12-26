@@ -36,6 +36,7 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: orbitscope-web-dist
+          compression-level: 0
           path: dist/
           retention-days: 7
 
@@ -90,6 +91,7 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: OrbitScope-android-debug-apk
+          compression-level: 0
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
 
